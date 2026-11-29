@@ -33,6 +33,7 @@ function loadEnvFile(filePath) {
 loadEnvFile(path.join(__dirname, '.env'));
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '64kb' }));
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -133,6 +134,11 @@ function sendMapsError(res, err, fallbackMsg) {
   }
   return res.status(502).json({ error: fallbackMsg });
 }
+
+app.get('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true });
+});
 
 app.get('/api/firebase-config', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: eksathe-jai
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: WHATSAPP_BASE_URL
+        value: https://wa.me

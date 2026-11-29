@@ -2274,7 +2274,7 @@ function friendly(e) {
   if (c.includes("invalid-email")) return "Please enter a valid email address.";
   if (c.includes("popup-closed") || c.includes("cancelled-popup")) return "Sign-in was cancelled.";
   if (c.includes("operation-not-allowed")) return "Please click Continue with Google (or enable Email/Password sign-in in Firebase Console).";
-  if (c.includes("unauthorized-domain")) return "This domain is not authorized in Firebase Authentication settings.";
+  if (c.includes("unauthorized-domain")) return `Domain "${location.hostname}" is not authorized in Firebase Authentication settings. Add it under Authentication → Settings → Authorized domains.`;
   if (c.includes("too-many-requests")) return "Too many attempts. Please try again later.";
   return e.message || "Something went wrong.";
 }
