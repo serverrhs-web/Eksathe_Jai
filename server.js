@@ -24,7 +24,7 @@ function loadEnvFile(filePath) {
     ) {
       value = value.slice(1, -1);
     }
-    if (!(key in process.env)) {
+    if (value !== '' && !(key in process.env)) {
       process.env[key] = value;
     }
   }
@@ -52,6 +52,20 @@ function getMapsApiKey() {
 }
 
 function loadFirebaseConfig() {
+  if (process.env.FIREBASE_API_KEY && process.env.FIREBASE_PROJECT_ID) {
+    return {
+      configured: true,
+      config: {
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        appId: process.env.FIREBASE_APP_ID || '',
+        apiKey: process.env.FIREBASE_API_KEY,
+        authDomain: process.env.FIREBASE_AUTH_DOMAIN || '',
+        firestoreDatabaseId: process.env.FIREBASE_FIRESTORE_DATABASE_ID || '(default)',
+        storageBucket: process.env.FIREBASE_STORAGE_BUCKET || '',
+        messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || ''
+      }
+    };
+  }
   const appletConfigPath = path.join(__dirname, 'firebase-applet-config.json');
   if (fs.existsSync(appletConfigPath)) {
     try {
