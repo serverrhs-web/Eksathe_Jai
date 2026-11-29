@@ -2,13 +2,11 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { getMessaging } from 'firebase-admin/messaging';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const SOLUTION_ID = 'gmp_mcp_codeassist_v1_aistudio';
 
 function loadEnvFile(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -42,30 +40,14 @@ function stripTrailingSlash(url) {
   return String(url || '').replace(/\/+$/, '');
 }
 
-function getApiEndpoints() {
-  return {
-    nominatimBaseUrl: stripTrailingSlash(
-      process.env.NOMINATIM_API_BASE_URL || 'https://nominatim.openstreetmap.org'
-    ),
-    osrmBaseUrl: stripTrailingSlash(
-      process.env.OSRM_API_BASE_URL || 'https://router.project-osrm.org'
-    ),
-    openMeteoBaseUrl: stripTrailingSlash(
-      process.env.OPEN_METEO_API_BASE_URL || 'https://api.open-meteo.com'
-    ),
-    esriWorldImageryTileUrl:
-      process.env.ESRI_WORLD_IMAGERY_TILE_URL ||
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    esriLabelsTileUrl:
-      process.env.ESRI_LABELS_TILE_URL ||
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-    googleMapsBaseUrl: stripTrailingSlash(
-      process.env.GOOGLE_MAPS_BASE_URL || 'https://www.google.com/maps'
-    ),
-    whatsappBaseUrl: stripTrailingSlash(
-      process.env.WHATSAPP_BASE_URL || 'https://wa.me'
-    )
-  };
+function getMapsApiKey() {
+  return String(
+    process.env.GOOGLE_MAPS_API_KEY ||
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GMP_API_KEY ||
+      process.env.MAPS_API_KEY ||
+      ''
+  ).trim();
 }
 
 function loadFirebaseConfig() {
@@ -80,78 +62,76 @@ function loadFirebaseConfig() {
       console.warn('Failed to parse firebase-applet-config.json:', err.message);
     }
   }
-
-  const envConfig = {
-    apiKey: process.env.FIREBASE_API_KEY || '',
-    authDomain: process.env.FIREBASE_AUTH_DOMAIN || '',
-    projectId: process.env.FIREBASE_PROJECT_ID || '',
-    storageBucket: process.env.FIREBASE_STORAGE_BUCKET || '',
-    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || '',
-    appId: process.env.FIREBASE_APP_ID || '',
-    measurementId: process.env.FIREBASE_MEASUREMENT_ID || ''
-  };
-
-  if (envConfig.apiKey && envConfig.projectId) {
-    return { configured: true, config: envConfig };
-  }
-
   return { configured: false, config: null };
 }
 
-async function fetchUpstreamJson(url, timeoutMs = 15000) {
+class MapsUpstreamError extends Error {
+  constructor(status, message, rpcStatus = '') {
+    super(message);
+    this.httpStatus = status;
+    this.rpcStatus = rpcStatus;
+  }
+}
+
+async function fetchGoogleMapsApi(url, { method = 'GET', headers = {}, body, timeoutMs = 15000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const upstream = await fetch(url, {
+    const res = await fetch(url, {
+      method,
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'EksatheJai/1.0'
-      }
+        'X-Goog-Maps-Solution-ID': SOLUTION_ID,
+        ...headers
+      },
+      body
     });
-    if (!upstream.ok) {
-      throw new Error(`Upstream HTTP ${upstream.status}`);
+    const text = await res.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
     }
-    return await upstream.json();
+    const rpcStatus = data?.error?.status || '';
+    if (res.status === 429 || rpcStatus === 'RESOURCE_EXHAUSTED') {
+      throw new MapsUpstreamError(
+        429,
+        data?.error?.message || 'Google Maps API quota exceeded.',
+        'RESOURCE_EXHAUSTED'
+      );
+    }
+    if (!res.ok) {
+      const status = res.status >= 400 && res.status < 600 ? res.status : 502;
+      throw new MapsUpstreamError(
+        status,
+        data?.error?.message || `Google Maps upstream HTTP ${res.status}`,
+        rpcStatus
+      );
+    }
+    return data ?? {};
+  } catch (err) {
+    if (err instanceof MapsUpstreamError) throw err;
+    if (err?.name === 'AbortError') {
+      throw new MapsUpstreamError(504, 'Google Maps API request timed out.');
+    }
+    throw new MapsUpstreamError(502, 'Google Maps API request failed.');
   } finally {
     clearTimeout(timer);
   }
 }
 
-function getAdminApp() {
-  const fb = loadFirebaseConfig();
-  if (!fb.configured || !fb.config?.projectId) return null;
-  if (getApps().length) return getApp();
-  return initializeApp({ projectId: fb.config.projectId });
-}
-
-function getAdminDb(adminApp) {
-  const fb = loadFirebaseConfig();
-  const dbId = fb.config?.firestoreDatabaseId;
-  if (dbId && dbId !== '(default)') {
-    return getFirestore(adminApp, dbId);
+function sendMapsError(res, err, fallbackMsg) {
+  if (err instanceof MapsUpstreamError) {
+    return res.status(err.httpStatus).json({
+      error: err.message || fallbackMsg,
+      status: err.rpcStatus || undefined
+    });
   }
-  return getFirestore(adminApp);
-}
-
-async function requireFirebaseAuth(req, res, next) {
-  const adminApp = getAdminApp();
-  if (!adminApp) {
-    return res.status(503).json({ error: 'Firebase is not configured on the server' });
-  }
-  const authHeader = String(req.headers.authorization || '');
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match) {
-    return res.status(401).json({ error: 'Missing Authorization Bearer token' });
-  }
-  try {
-    const decoded = await getAuth(adminApp).verifyIdToken(match[1].trim());
-    req.user = decoded;
-    req.adminApp = adminApp;
-    next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired Firebase ID token' });
-  }
+  return res.status(502).json({ error: fallbackMsg });
 }
 
 app.get('/api/firebase-config', (_req, res) => {
@@ -160,120 +140,19 @@ app.get('/api/firebase-config', (_req, res) => {
 });
 
 app.get('/api/config', (_req, res) => {
-  const apis = getApiEndpoints();
   const fb = loadFirebaseConfig();
+  const mapsKey = getMapsApiKey();
   res.setHeader('Cache-Control', 'no-store');
   res.json({
-    firebase: {
-      ...fb,
-      vapidKey: process.env.FIREBASE_VAPID_KEY || ''
+    firebase: fb,
+    maps: {
+      configured: Boolean(mapsKey),
+      apiKey: mapsKey
     },
     apis: {
-      esriWorldImageryTileUrl: apis.esriWorldImageryTileUrl,
-      esriLabelsTileUrl: apis.esriLabelsTileUrl,
-      googleMapsBaseUrl: apis.googleMapsBaseUrl,
-      whatsappBaseUrl: apis.whatsappBaseUrl
+      whatsappBaseUrl: stripTrailingSlash(process.env.WHATSAPP_BASE_URL || 'https://wa.me')
     }
   });
-});
-
-app.post('/api/notify', requireFirebaseAuth, async (req, res) => {
-  const body = req.body || {};
-  const type = String(body.type || '').trim();
-  const recipientUid = String(body.recipientUid || '').trim();
-  const rideId = String(body.rideId || '').trim().slice(0, 128);
-  const bookingId = String(body.bookingId || '').trim().slice(0, 200);
-  const title = String(body.title || '').trim().slice(0, 120);
-  const msgBody = String(body.body || '').trim().slice(0, 240);
-
-  if (!['ride_accepted', 'new_message'].includes(type)) {
-    return res.status(400).json({ error: 'Invalid notification type' });
-  }
-  if (!recipientUid || recipientUid === req.user.uid) {
-    return res.status(400).json({ error: 'Invalid recipientUid' });
-  }
-  if (!title || !msgBody) {
-    return res.status(400).json({ error: 'Notification title and body are required' });
-  }
-
-  try {
-    const adminDb = getAdminDb(req.adminApp);
-    if (bookingId) {
-      const bookingSnap = await adminDb.collection('bookings').doc(bookingId).get();
-      if (!bookingSnap.exists) {
-        return res.status(404).json({ error: 'Booking not found' });
-      }
-      const b = bookingSnap.data() || {};
-      const participants = [b.driverUid, b.riderUid];
-      if (!participants.includes(req.user.uid) || !participants.includes(recipientUid)) {
-        return res.status(403).json({ error: 'Not authorized to notify this participant' });
-      }
-    }
-
-    const tokenDoc = await adminDb.collection('fcmTokens').doc(recipientUid).get();
-    const tokens = Array.isArray(tokenDoc.data()?.tokens)
-      ? tokenDoc.data().tokens.filter(t => typeof t === 'string' && t.length > 0)
-      : [];
-
-    if (!tokens.length) {
-      return res.json({ ok: true, sent: 0, reason: 'no_registered_tokens' });
-    }
-
-    const messaging = getMessaging(req.adminApp);
-    const result = await messaging.sendEachForMulticast({
-      tokens,
-      notification: { title, body: msgBody },
-      data: {
-        type,
-        rideId,
-        bookingId,
-        page: 'accepted',
-        url: '/?page=accepted'
-      },
-      webpush: {
-        notification: {
-          title,
-          body: msgBody,
-          icon: '/icons/icon-192.png',
-          badge: '/icons/icon-192.png'
-        },
-        fcmOptions: {
-          link: '/?page=accepted'
-        }
-      }
-    });
-
-    const invalidTokens = [];
-    result.responses.forEach((resp, idx) => {
-      if (!resp.success) {
-        const code = resp.error?.code || '';
-        if (
-          code === 'messaging/registration-token-not-registered' ||
-          code === 'messaging/invalid-registration-token'
-        ) {
-          invalidTokens.push(tokens[idx]);
-        }
-      }
-    });
-
-    if (invalidTokens.length) {
-      await adminDb.collection('fcmTokens').doc(recipientUid).update({
-        tokens: FieldValue.arrayRemove(...invalidTokens)
-      }).catch(() => {});
-    }
-
-    return res.json({
-      ok: true,
-      sent: result.successCount,
-      failed: result.failureCount
-    });
-  } catch (err) {
-    const code = String(err?.code || err?.message || '');
-    if (/PERMISSION_DENIED|UNAUTHENTICATED|credential|Could not load the default credentials|7 PERMISSION_DENIED/i.test(code)) {
-      return res.json({ ok: false, sent: 0, reason: 'fcm_iam_required' });
-    }
-    return res.status(500).json({ error: 'Failed to dispatch push notification' });
-  }
 });
 
 app.get('/api/geocode', async (req, res) => {
@@ -281,29 +160,61 @@ app.get('/api/geocode', async (req, res) => {
   if (!q) {
     return res.status(400).json({ error: 'Missing query parameter q' });
   }
-  const { nominatimBaseUrl } = getApiEndpoints();
-  const url = `${nominatimBaseUrl}/search?format=jsonv2&limit=1&countrycodes=bd&viewbox=90.2,24.1,90.6,23.6&q=${encodeURIComponent(q)}`;
+  const apiKey = getMapsApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+  }
+  const params = new URLSearchParams({
+    regionCode: 'bd',
+    languageCode: 'en',
+    'locationBias.rectangle.low.latitude': '23.6',
+    'locationBias.rectangle.low.longitude': '90.2',
+    'locationBias.rectangle.high.latitude': '24.1',
+    'locationBias.rectangle.high.longitude': '90.6'
+  });
+  const url = `https://geocode.googleapis.com/v4/geocode/address/${encodeURIComponent(q)}?${params.toString()}`;
   try {
-    const data = await fetchUpstreamJson(url, 12000);
-    res.json(data);
+    const data = await fetchGoogleMapsApi(url, {
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'results.placeId,results.formattedAddress,results.location'
+      },
+      timeoutMs: 12000
+    });
+    res.json({ results: Array.isArray(data.results) ? data.results : [] });
   } catch (err) {
-    res.status(502).json({ error: err.message || 'Geocoding request failed' });
+    sendMapsError(res, err, 'Geocoding request failed');
   }
 });
 
 app.get('/api/reverse-geocode', async (req, res) => {
   const lat = Number(req.query.lat);
-  const lon = Number(req.query.lon);
+  const lon = Number(req.query.lon ?? req.query.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     return res.status(400).json({ error: 'Invalid lat or lon parameter' });
   }
-  const { nominatimBaseUrl } = getApiEndpoints();
-  const url = `${nominatimBaseUrl}/reverse?format=jsonv2&zoom=17&lat=${lat}&lon=${lon}`;
+  const apiKey = getMapsApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+  }
+  const params = new URLSearchParams({
+    'location.latitude': String(lat),
+    'location.longitude': String(lon),
+    languageCode: 'en',
+    regionCode: 'bd'
+  });
+  const url = `https://geocode.googleapis.com/v4/geocode/location?${params.toString()}`;
   try {
-    const data = await fetchUpstreamJson(url, 12000);
-    res.json(data);
+    const data = await fetchGoogleMapsApi(url, {
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'results.placeId,results.formattedAddress,results.addressComponents'
+      },
+      timeoutMs: 12000
+    });
+    res.json({ results: Array.isArray(data.results) ? data.results : [] });
   } catch (err) {
-    res.status(502).json({ error: err.message || 'Reverse geocoding request failed' });
+    sendMapsError(res, err, 'Reverse geocoding request failed');
   }
 });
 
@@ -320,13 +231,43 @@ app.get('/api/route', async (req, res) => {
   ) {
     return res.status(400).json({ error: 'Invalid route coordinates' });
   }
-  const { osrmBaseUrl } = getApiEndpoints();
-  const url = `${osrmBaseUrl}/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true&steps=true`;
+  const apiKey = getMapsApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+  }
+  const url = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+  const payload = {
+    origin: {
+      location: {
+        latLng: { latitude: fromLat, longitude: fromLng }
+      }
+    },
+    destination: {
+      location: {
+        latLng: { latitude: toLat, longitude: toLng }
+      }
+    },
+    travelMode: 'DRIVE',
+    routingPreference: 'TRAFFIC_AWARE',
+    computeAlternativeRoutes: true,
+    languageCode: 'en-US',
+    units: 'METRIC'
+  };
   try {
-    const data = await fetchUpstreamJson(url, 20000);
-    res.json(data);
+    const data = await fetchGoogleMapsApi(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask':
+          'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters,routes.routeLabels'
+      },
+      body: JSON.stringify(payload),
+      timeoutMs: 20000
+    });
+    res.json({ routes: Array.isArray(data.routes) ? data.routes : [] });
   } catch (err) {
-    res.status(502).json({ error: err.message || 'Routing request failed' });
+    sendMapsError(res, err, 'Routing request failed');
   }
 });
 
@@ -336,13 +277,26 @@ app.get('/api/weather', async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return res.status(400).json({ error: 'Invalid weather coordinates' });
   }
-  const { openMeteoBaseUrl } = getApiEndpoints();
-  const url = `${openMeteoBaseUrl}/v1/forecast?latitude=${lat}&longitude=${lng}&hourly=temperature_2m,precipitation_probability,weathercode&timezone=auto&forecast_days=16`;
+  const apiKey = getMapsApiKey();
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+  }
+  const params = new URLSearchParams({
+    key: apiKey,
+    'location.latitude': String(lat),
+    'location.longitude': String(lng),
+    hours: '240',
+    pageSize: '240'
+  });
+  const url = `https://weather.googleapis.com/v1/forecast/hours:lookup?${params.toString()}`;
   try {
-    const data = await fetchUpstreamJson(url, 12000);
-    res.json(data);
+    const data = await fetchGoogleMapsApi(url, { timeoutMs: 12000 });
+    res.json({
+      forecastHours: Array.isArray(data.forecastHours) ? data.forecastHours : [],
+      timeZone: data.timeZone || null
+    });
   } catch (err) {
-    res.status(502).json({ error: err.message || 'Weather request failed' });
+    sendMapsError(res, err, 'Weather request failed');
   }
 });
 

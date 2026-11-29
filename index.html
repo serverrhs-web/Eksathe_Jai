@@ -17,8 +17,26 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  window.__gmpQuotaTriggered = false;
+  window.gm_authFailure = function () {
+    window.__gmpQuotaTriggered = true;
+    window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
+  };
+  (function () {
+    const origError = console.error;
+    console.error = function (...args) {
+      try {
+        const msg = args.map(a => (a && a.message) ? a.message : String(a)).join(" ");
+        if (/OverQuotaMapError|QuotaExceededError|RESOURCE_EXHAUSTED/i.test(msg)) {
+          window.__gmpQuotaTriggered = true;
+          window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
+        }
+      } catch {}
+      return origError.apply(console, args);
+    };
+  })();
+</script>
 <style>
 :root{
   --bg:#F3F4F6;
@@ -741,6 +759,28 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .rstatus{font-size:12px;font-weight:600;color:var(--ink);margin:6px 0}
 .rstatus.err{color:var(--red)}
 .youdot{width:14px;height:14px;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 0 0 5px rgba(225,29,72,.24)}
+.gmp-pin{
+  display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;
+  font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;font-weight:800;color:#fff;
+  background:var(--black);border:2px solid #fff;box-shadow:0 6px 16px rgba(17,24,39,.28);
+  white-space:nowrap;cursor:pointer;
+}
+.gmp-pin.pickup{background:var(--blue)}
+.gmp-pin.dest{background:var(--black)}
+.gmp-pin.pick{background:var(--red);padding:5px 10px}
+.gmp-quota-banner{
+  position:fixed;top:0;left:0;right:0;z-index:950;
+  background:#FEF3C7;color:#92400E;border-bottom:1px solid #F59E0B;
+  padding:9px 14px;font-size:12px;font-weight:600;
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  box-shadow:0 6px 18px rgba(17,24,39,.12);
+}
+.gmp-quota-banner a{color:#B45309;font-weight:800;text-decoration:underline}
+.verify-banner{
+  background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:12px;
+  padding:10px 12px;margin-bottom:12px;font-size:12px;display:flex;
+  align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+}
 .dhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 8px}
 
 .empty{background:#fff;border:1.5px dashed var(--line);border-radius:13px;padding:24px 16px;text-align:center;color:var(--muted);font-size:13px;grid-column:1/-1;animation:cardFadeUp .22s ease both}
@@ -841,6 +881,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </style>
 </head>
 <body>
+
+<div id="gmpQuotaBanner" class="gmp-quota-banner hidden" role="status" aria-live="polite">
+  <span>The Google Maps free quota is temporarily exceeded for this demo key. Please try again later or generate your own API key in Google AI Studio:
+    <a href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors" target="_blank" rel="noopener noreferrer">Google Maps AI Studio Guide</a>
+  </span>
+  <button type="button" class="btn-ghost btn-sm" id="gmpQuotaDismiss" style="min-height:28px;padding:2px 8px">Dismiss</button>
+</div>
 
 <!-- Auth Screen -->
 <div id="authScreen" class="authscreen hidden">
@@ -1340,6 +1387,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <!-- Center Scrollable Column -->
       <section class="center-pane">
         <div class="pane-scroll">
+          <div id="verifyEmailBar" class="verify-banner hidden">
+            <span>Verify your email address to publish, accept, or chat on rides.</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn-ghost btn-sm" id="resendVerifyBtn">Resend Email</button>
+              <button type="button" class="btn-blue btn-sm" id="refreshVerifyBtn">I've Verified</button>
+            </div>
+          </div>
           <!-- PAGE 1: FIND RIDE (NO Call / NO WhatsApp — Accept Ride & Map) -->
           <div id="homePage">
             <div class="pane-head">
@@ -1407,10 +1461,10 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
             <div class="push-bar" id="pushBarAccepted">
               <div class="push-bar-copy">
-                <b id="pushStatusTitle">Push Notifications</b>
-                <small id="pushStatusSub">Enable Firebase alerts when rides are accepted or messages arrive.</small>
+                <b id="pushStatusTitle">Ride &amp; Chat Alerts</b>
+                <small id="pushStatusSub">Enable browser alerts when rides are accepted or messages arrive.</small>
               </div>
-              <button type="button" class="btn-green btn-sm" id="enablePushBtn">Enable Push Alerts</button>
+              <button type="button" class="btn-green btn-sm" id="enablePushBtn">Enable Alerts</button>
             </div>
 
             <div id="notifPanel" class="panel hidden" style="padding:12px">
@@ -1739,7 +1793,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <button class="btn-blue" id="rLocate" type="button">📍 My location &amp; time to pickup</button>
       <a class="btn-ghost" id="rGmaps" target="_blank" rel="noopener noreferrer" href="#">Open in Google Maps</a>
     </div>
-    <p class="rnote">Routes: OpenStreetMap data via OSRM. Weather: Open-Meteo.</p>
+    <p class="rnote">Routes &amp; Weather powered by Google Maps Platform.</p>
   </div>
 </div>
 
@@ -1758,41 +1812,51 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, setDoc, query, orderBy, where, serverTimestamp, doc, getDocFromServer, deleteDoc, updateDoc, onSnapshot, arrayUnion } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, reload, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, setDoc, query, orderBy, where, serverTimestamp, doc, getDoc, getDocFromServer, deleteDoc, updateDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const swReady = ("serviceWorker" in navigator)
   ? navigator.serviceWorker.register("/sw.js").catch(() => null)
   : Promise.resolve(null);
 
 let firebaseConfig = null;
-let vapidKey = "";
 let configured = false;
+let mapsApiKey = "";
+let mapsConfigured = false;
 let apiConfig = {
-  esriWorldImageryTileUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  esriLabelsTileUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
   googleMapsBaseUrl: "https://www.google.com/maps",
   whatsappBaseUrl: "https://wa.me"
 };
+
+function showGmpQuotaBanner() {
+  const b = document.getElementById("gmpQuotaBanner");
+  if (b) b.classList.remove("hidden");
+}
+window.addEventListener("gmp-quota-exceeded", showGmpQuotaBanner);
+if (window.__gmpQuotaTriggered) showGmpQuotaBanner();
+document.getElementById("gmpQuotaDismiss")?.addEventListener("click", () => {
+  document.getElementById("gmpQuotaBanner")?.classList.add("hidden");
+});
+
 try {
   const res = await fetch('/api/config', { cache: 'no-store' });
   if (res.ok) {
     const payload = await res.json();
-    if (payload && payload.firebase && payload.firebase.configured && payload.firebase.config) {
+    if (payload?.firebase?.configured && payload.firebase.config) {
       firebaseConfig = payload.firebase.config;
-      vapidKey = String(payload.firebase.vapidKey || '').trim();
       configured = true;
     }
-    if (payload && payload.apis) apiConfig = { ...apiConfig, ...payload.apis };
+    if (payload?.maps?.configured && payload.maps.apiKey) {
+      mapsApiKey = String(payload.maps.apiKey).trim();
+      mapsConfigured = Boolean(mapsApiKey);
+    }
+    if (payload?.apis) apiConfig = { ...apiConfig, ...payload.apis };
   }
 } catch (e) {
   console.warn('Could not load runtime config:', e);
 }
 
-let app, auth, db, messagingInstance = null;
-let fcmForegroundBound = false;
-let fcmActiveToken = "";
+let app, auth, db;
 if (configured) {
   app = initializeApp(firebaseConfig);
   auth = getAuth(app);
@@ -1810,25 +1874,36 @@ if (configured) {
   })();
 }
 
-function logFirestoreError(error, operationType, path) {
+const OperationType = {
+  CREATE: "create",
+  UPDATE: "update",
+  DELETE: "delete",
+  WRITE: "write",
+  GET: "get",
+  LIST: "list"
+};
+
+function handleFirestoreError(error, operationType, path) {
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth?.currentUser?.uid || null,
-      email: auth?.currentUser?.email || null,
-      emailVerified: auth?.currentUser?.emailVerified ?? null,
-      isAnonymous: auth?.currentUser?.isAnonymous ?? null,
-      tenantId: auth?.currentUser?.tenantId || null,
-      providerInfo: auth?.currentUser?.providerData?.map(p => ({
-        providerId: p.providerId,
-        email: p.email
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
+      providerInfo: auth?.currentUser?.providerData.map(provider => ({
+        providerId: provider.providerId,
+        displayName: provider.displayName,
+        email: provider.email,
+        photoUrl: provider.photoURL
       })) || []
     },
     operationType,
     path
   };
-  console.error("Firestore Error:", JSON.stringify(errInfo));
-  return errInfo;
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
 }
 
 const universities = [
@@ -1881,10 +1956,13 @@ const areas = [
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let currentUser = null;
+let myPrivateProfile = null;
 let rawRides = [];
 let allRides = [];
 let allUsers = [];
 let allBookings = [];
+let riderBookings = [];
+let driverBookings = [];
 let allReviews = [];
 let allMessages = [];
 let allNotifications = [];
@@ -1892,6 +1970,8 @@ let seenNotifIds = new Set();
 let notifsInitialized = false;
 let openChatBookingIds = new Set();
 const chatDrafts = new Map();
+const rideContactsMap = new Map();
+const rideContactUnsubs = new Map();
 let activePage = "home";
 let inspectedProfileUid = null;
 let genderFilter = "all";
@@ -2122,9 +2202,9 @@ function showPage(p) {
   if (p === "profile") renderProfilePage();
 
   if (!isWide && isMapViewportVisible()) {
-    setTimeout(() => {
-      ensureWsMap();
-      if (wsMap) wsMap.invalidateSize(true);
+    setTimeout(async () => {
+      await ensureWsMap();
+      triggerMapResize(wsMap);
       syncWorkspaceSelection();
     }, 60);
   }
@@ -2149,7 +2229,7 @@ $("topUserBtn").onclick = () => {
 };
 document.querySelector("[data-nav='home']")?.addEventListener("click", e => { e.preventDefault(); showPage("home"); });
 
-$("mobileMapToggle").onclick = () => {
+$("mobileMapToggle").onclick = async () => {
   const shell = $("appShell");
   const on = shell.classList.toggle("mobile-show-map");
   document.body.classList.toggle("mobile-map-open", on);
@@ -2158,12 +2238,10 @@ $("mobileMapToggle").onclick = () => {
     wsOverlayCollapsedMobile = true;
     const mapEl = $("wsMap");
     if (mapEl) void mapEl.offsetHeight;
-    ensureWsMap();
-    if (wsMap) wsMap.invalidateSize(true);
+    await ensureWsMap();
+    triggerMapResize(wsMap);
     syncWorkspaceSelection();
-    setTimeout(() => {
-      if (wsMap) wsMap.invalidateSize(true);
-    }, 180);
+    setTimeout(() => triggerMapResize(wsMap), 180);
   }
 };
 
@@ -2225,7 +2303,7 @@ $("googleBtn").onclick = async () => {
 $("authForm").onsubmit = async e => {
   e.preventDefault();
   $("authErr").textContent = "";
-  if (!configured) return $("authErr").textContent = "Configure Firebase environment variables first.";
+  if (!configured) return $("authErr").textContent = "Firebase configuration is unavailable.";
   const em = $("email").value.trim(), pw = $("password").value;
   if (!em || !pw) return $("authErr").textContent = "Enter your email and password.";
   busy(true);
@@ -2234,6 +2312,10 @@ $("authForm").onsubmit = async e => {
       const cred = await createUserWithEmailAndPassword(auth, em, pw);
       const n = $("name").value.trim();
       if (n) await updateProfile(cred.user, { displayName: n });
+      try {
+        await sendEmailVerification(cred.user);
+        toast("Verification email sent! Please verify your inbox.");
+      } catch {}
     } else {
       await signInWithEmailAndPassword(auth, em, pw);
     }
@@ -2245,22 +2327,83 @@ $("authForm").onsubmit = async e => {
 $("logoutBtn").onclick = () => signOut(auth);
 $("mobileLogoutBtn").onclick = () => signOut(auth);
 
-async function ensureUserProfile(u) {
-  if (!u || !db) return;
+function updateVerifyBanner() {
+  const bar = $("verifyEmailBar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !currentUser || Boolean(currentUser.emailVerified));
+}
+
+$("resendVerifyBtn")?.addEventListener("click", async () => {
+  if (!currentUser) return;
   try {
-    await setDoc(doc(db, "users", u.uid), {
-      uid: u.uid,
-      name: u.displayName || u.email?.split("@")[0] || "Student",
-      email: u.email || "",
-      updatedAt: serverTimestamp()
-    }, { merge: true });
-  } catch (e) {
-    console.warn("Profile sync note:", e.message);
+    await sendEmailVerification(currentUser);
+    toast("Verification email sent! Check your inbox.");
+  } catch (err) {
+    toast(err?.message || "Could not send verification email.");
+  }
+});
+
+$("refreshVerifyBtn")?.addEventListener("click", async () => {
+  if (!currentUser) return;
+  try {
+    await reload(currentUser);
+    await currentUser.getIdToken(true);
+    updateVerifyBanner();
+    if (currentUser.emailVerified) {
+      toast("Email verified! All features unlocked.");
+      ensureUserProfile(currentUser);
+    } else {
+      toast("Not verified yet. Open the link in your email and try again.");
+    }
+  } catch (err) {
+    toast(err?.message || "Could not refresh verification status.");
+  }
+});
+
+async function ensureUserProfile(u) {
+  if (!u || !db || !u.emailVerified) return;
+  const fallbackName = u.displayName || u.email?.split("@")[0] || "Student";
+  const userRef = doc(db, "users", u.uid);
+  const pubRef = doc(db, "publicProfiles", u.uid);
+  try {
+    const [uSnap, pSnap] = await Promise.all([getDoc(userRef), getDoc(pubRef)]);
+    const batch = writeBatch(db);
+    if (!uSnap.exists()) {
+      batch.set(userRef, {
+        uid: u.uid,
+        name: fallbackName,
+        email: u.email || "",
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      const existingName = uSnap.data()?.name || fallbackName;
+      batch.update(userRef, {
+        name: u.displayName || existingName,
+        email: u.email || uSnap.data()?.email || "",
+        updatedAt: serverTimestamp()
+      });
+    }
+    if (!pSnap.exists()) {
+      batch.set(pubRef, {
+        uid: u.uid,
+        name: fallbackName,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      const existingPubName = pSnap.data()?.name || fallbackName;
+      batch.update(pubRef, {
+        name: u.displayName || existingPubName,
+        updatedAt: serverTimestamp()
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    console.warn("Profile sync note:", err?.message || err);
   }
 }
 
-/* FCM Push Notifications */
-function updatePushUi() {
+/* Browser & In-App Ride Alerts */
+function updateAlertUi() {
   const titleEl = $("pushStatusTitle");
   const subEl = $("pushStatusSub");
   const btnA = $("enablePushBtn");
@@ -2269,108 +2412,60 @@ function updatePushUi() {
 
   if (perm === "unsupported") {
     if (titleEl) titleEl.textContent = "In-App Alerts Active";
-    if (subEl) subEl.textContent = "Web Push is unsupported here; live in-app alerts remain active.";
+    if (subEl) subEl.textContent = "Live in-app alerts remain active whenever rides or chats update.";
     if (btnA) btnA.classList.add("hidden");
     if (btnP) btnP.classList.add("hidden");
     return;
   }
   if (perm === "granted") {
-    if (fcmActiveToken) {
-      if (titleEl) titleEl.textContent = "FCM Push Notifications Enabled";
-      if (subEl) subEl.textContent = "Instant push alerts active for accepted rides & chat messages.";
-      if (btnA) { btnA.textContent = "Push Active ✓"; btnA.disabled = true; }
-      if (btnP) { btnP.textContent = "Push Active ✓"; btnP.disabled = true; }
-    } else if (!vapidKey) {
-      if (titleEl) titleEl.textContent = "Browser Alerts Active (Add VAPID Key for Background FCM)";
-      if (subEl) subEl.textContent = "Live alerts work while open. Add FIREBASE_VAPID_KEY for background FCM.";
-      if (btnA) { btnA.textContent = "Refresh Push"; btnA.disabled = false; }
-      if (btnP) { btnP.textContent = "Refresh Push"; btnP.disabled = false; }
-    }
+    if (titleEl) titleEl.textContent = "Browser Alerts Active";
+    if (subEl) subEl.textContent = "Live alerts notify you when rides are accepted or messages arrive.";
+    if (btnA) { btnA.textContent = "Alerts Active ✓"; btnA.disabled = true; }
+    if (btnP) { btnP.textContent = "Alerts Active ✓"; btnP.disabled = true; }
   } else if (perm === "denied") {
-    if (titleEl) titleEl.textContent = "Browser Push Blocked";
-    if (subEl) subEl.textContent = "Allow notifications in site settings for background push alerts.";
+    if (titleEl) titleEl.textContent = "Browser Alerts Blocked";
+    if (subEl) subEl.textContent = "Allow notifications in site settings for desktop alerts (in-app alerts remain active).";
     if (btnA) { btnA.textContent = "Blocked"; btnA.disabled = true; }
     if (btnP) { btnP.textContent = "Blocked"; btnP.disabled = true; }
   } else {
-    if (titleEl) titleEl.textContent = "Push Notifications";
-    if (subEl) subEl.textContent = "Enable Firebase alerts when rides are accepted or messages arrive.";
-    if (btnA) { btnA.textContent = "Enable Push Alerts"; btnA.disabled = false; }
-    if (btnP) { btnP.textContent = "Enable Push Alerts"; btnP.disabled = false; }
+    if (titleEl) titleEl.textContent = "Ride & Chat Alerts";
+    if (subEl) subEl.textContent = "Enable browser alerts when rides are accepted or messages arrive.";
+    if (btnA) { btnA.textContent = "Enable Alerts"; btnA.disabled = false; }
+    if (btnP) { btnP.textContent = "Enable Alerts"; btnP.disabled = false; }
   }
 }
 
-async function initFcm(requestPermission = false) {
-  if (!configured || !currentUser || !db) return;
-  if (!("Notification" in window)) { updatePushUi(); return; }
+async function initBrowserAlerts(requestPermission = false) {
+  if (!configured || !currentUser) return;
+  if (!("Notification" in window)) { updateAlertUi(); return; }
   let perm = Notification.permission;
-  if (perm === "default" && requestPermission) perm = await Notification.requestPermission();
-  updatePushUi();
-  if (perm !== "granted") {
-    if (requestPermission && perm === "denied") toast("Notifications were blocked by the browser.");
-    return;
+  if (perm === "default" && requestPermission) {
+    perm = await Notification.requestPermission();
+    if (perm === "granted") toast("Browser ride & chat alerts enabled!");
+    else if (perm === "denied") toast("Notifications were blocked by the browser.");
   }
-  try {
-    const supported = await isSupported().catch(() => false);
-    if (!supported) { updatePushUi(); return; }
-    if (!messagingInstance) messagingInstance = getMessaging(app);
-    if (!fcmForegroundBound) {
-      fcmForegroundBound = true;
-      onMessage(messagingInstance, payload => {
-        const title = payload?.notification?.title || payload?.data?.title || "Eksathe Jai";
-        const body = payload?.notification?.body || payload?.data?.body || "You have a new update.";
-        toast(`🔔 ${title}: ${body}`);
-      });
-    }
-    if (!vapidKey) {
-      updatePushUi();
-      if (requestPermission) toast("Browser alerts enabled! Add FIREBASE_VAPID_KEY for background FCM.");
-      return;
-    }
-    const swReg = await swReady;
-    const token = await getToken(messagingInstance, swReg ? { vapidKey, serviceWorkerRegistration: swReg } : { vapidKey });
-    if (token) {
-      fcmActiveToken = token;
-      await setDoc(doc(db, "fcmTokens", currentUser.uid), {
-        uid: currentUser.uid, tokens: arrayUnion(token), updatedAt: serverTimestamp()
-      }, { merge: true });
-      if (requestPermission) toast("Push notifications enabled for this device!");
-    }
-  } catch (err) {
-    console.warn("FCM setup note:", err?.message || err);
-    if (requestPermission) toast("FCM setup note: " + (err?.message || "Check VAPID key"));
-  }
-  updatePushUi();
+  updateAlertUi();
 }
-$("enablePushBtn")?.addEventListener("click", () => initFcm(true));
-$("profilePushBtn")?.addEventListener("click", () => initFcm(true));
+$("enablePushBtn")?.addEventListener("click", () => initBrowserAlerts(true));
+$("profilePushBtn")?.addEventListener("click", () => initBrowserAlerts(true));
 
 async function dispatchRideOrChatNotification({ type, recipientUid, rideId, bookingId, title, body }) {
-  if (!currentUser || !recipientUid || recipientUid === currentUser.uid) return;
+  if (!currentUser || !recipientUid || recipientUid === currentUser.uid || !rideId || !bookingId) return;
   try {
     await addDoc(collection(db, "notifications"), {
       type,
       senderUid: currentUser.uid,
       senderName: currentUser.displayName || currentUser.email || "Student",
       recipientUid,
-      rideId: rideId || "",
-      bookingId: bookingId || "",
-      title,
-      body,
+      rideId,
+      bookingId,
+      title: String(title || "").slice(0, 140),
+      body: String(body || "").slice(0, 300),
       read: false,
       createdAt: serverTimestamp()
     });
   } catch (err) {
-    console.warn("Notification record note:", err?.message || err);
-  }
-  try {
-    const idToken = await currentUser.getIdToken();
-    await fetch("/api/notify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
-      body: JSON.stringify({ type, recipientUid, rideId, bookingId, title, body })
-    });
-  } catch (err) {
-    console.warn("FCM dispatch note:", err?.message || err);
+    handleFirestoreError(err, OperationType.CREATE, "notifications");
   }
 }
 
@@ -2412,20 +2507,93 @@ function renderNotifications() {
 
 $("markNotifsReadBtn")?.addEventListener("click", () => {
   allNotifications.filter(n => !n.read).forEach(n => {
-    updateDoc(doc(db, "notifications", n.id), { read: true }).catch(() => {});
+    updateDoc(doc(db, "notifications", n.id), { read: true }).catch(err => {
+      handleFirestoreError(err, OperationType.UPDATE, `notifications/${n.id}`);
+    });
   });
 });
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", event => {
-    if (event.data?.type === "FCM_NAVIGATE") {
+    if (event.data?.type === "APP_NAVIGATE") {
       if (event.data.bookingId) openChatBookingIds.add(event.data.bookingId);
       showPage(event.data.page || "accepted");
     }
   });
 }
 
-function clearSubscriptions() { unsubs.forEach(fn => { try { fn(); } catch {} }); unsubs = []; }
+function clearRideContactListeners() {
+  rideContactUnsubs.forEach(fn => { try { fn(); } catch {} });
+  rideContactUnsubs.clear();
+  rideContactsMap.clear();
+}
+
+function syncRideContactListeners() {
+  if (!currentUser || !db) {
+    clearRideContactListeners();
+    return;
+  }
+  const allowedRideIds = new Set();
+  rawRides.forEach(r => {
+    if (r.driverUid === currentUser.uid) allowedRideIds.add(r.id);
+  });
+  allBookings.forEach(b => {
+    if ((b.riderUid === currentUser.uid || b.driverUid === currentUser.uid) && (b.status === "accepted" || b.status === "pending")) {
+      if (b.rideId) allowedRideIds.add(b.rideId);
+    }
+  });
+
+  for (const [rid, unsub] of rideContactUnsubs.entries()) {
+    if (!allowedRideIds.has(rid)) {
+      try { unsub(); } catch {}
+      rideContactUnsubs.delete(rid);
+      rideContactsMap.delete(rid);
+    }
+  }
+
+  for (const rid of allowedRideIds) {
+    if (rideContactUnsubs.has(rid)) continue;
+    const unsub = onSnapshot(
+      doc(db, "rideContacts", rid),
+      snap => {
+        if (snap.exists()) rideContactsMap.set(rid, snap.data());
+        else rideContactsMap.delete(rid);
+        renderAcceptedRides();
+        if (selectedRideId === rid) {
+          const r = rawRides.find(x => x.id === rid);
+          if (r && !$("wsOverlay").classList.contains("hidden")) renderWsOverlay(r);
+        }
+      },
+      err => {
+        if (err?.code === "permission-denied") {
+          rideContactsMap.delete(rid);
+          return;
+        }
+        handleFirestoreError(err, OperationType.GET, `rideContacts/${rid}`);
+      }
+    );
+    rideContactUnsubs.set(rid, unsub);
+  }
+}
+
+function mergeBookings() {
+  const byId = new Map();
+  riderBookings.forEach(b => byId.set(b.id, b));
+  driverBookings.forEach(b => byId.set(b.id, b));
+  allBookings = [...byId.values()];
+  syncRideContactListeners();
+  updateChatBadge();
+  applySearch();
+  renderAcceptedRides();
+  renderActivity();
+  if (activePage === "profile") renderProfilePage();
+}
+
+function clearSubscriptions() {
+  unsubs.forEach(fn => { try { fn(); } catch {} });
+  unsubs = [];
+  clearRideContactListeners();
+}
 
 function subscribeAll() {
   clearSubscriptions();
@@ -2433,50 +2601,88 @@ function subscribeAll() {
   seenNotifIds = new Set();
   $("ridesList").innerHTML = '<div class="empty">Loading available rides…</div>';
 
-  unsubs.push(onSnapshot(query(collection(db, "rides"), orderBy("createdAt", "desc")), snap => {
-    rawRides = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    allRides = rawRides.filter(r => r.status !== "closed");
-    markClosedRidesChatsSeen();
-    updateHomeSummary();
-    applySearch();
-    renderAcceptedRides();
-    renderActivity();
-    renderRecords();
-    renderNotifications();
-    if (activePage === "profile") renderProfilePage();
-    syncWorkspaceSelection();
-  }, err => { console.error(err); toast(err.message); }));
-
-  unsubs.push(onSnapshot(collection(db, "users"), snap => {
-    allUsers = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
-    if (currentUser) {
-      const me = getUserStats(currentUser.uid);
-      $("sideAvatar").textContent = (me.name || "S").charAt(0).toUpperCase();
-      $("sideUserSub").textContent = me.university || "Campus Member";
+  unsubs.push(onSnapshot(
+    query(collection(db, "rides"), orderBy("createdAt", "desc")),
+    snap => {
+      rawRides = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      allRides = rawRides.filter(r => r.status !== "closed");
+      syncRideContactListeners();
+      markClosedRidesChatsSeen();
+      updateHomeSummary();
+      applySearch();
+      renderAcceptedRides();
+      renderActivity();
+      renderRecords();
+      renderNotifications();
+      if (activePage === "profile") renderProfilePage();
+      syncWorkspaceSelection();
+    },
+    err => {
+      toast(err.message);
+      handleFirestoreError(err, OperationType.LIST, "rides");
     }
-    if (activePage === "profile") renderProfilePage();
-    renderAcceptedRides();
-    applySearch();
-  }, err => console.warn("Users listener:", err.message)));
+  ));
 
-  unsubs.push(onSnapshot(collection(db, "bookings"), snap => {
-    allBookings = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    updateChatBadge();
-    applySearch();
-    renderAcceptedRides();
-    renderActivity();
-    if (activePage === "profile") renderProfilePage();
-  }, err => console.warn("Bookings listener:", err.message)));
+  unsubs.push(onSnapshot(
+    collection(db, "publicProfiles"),
+    snap => {
+      allUsers = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+      if (currentUser) {
+        const me = getUserStats(currentUser.uid);
+        $("sideAvatar").textContent = (me.name || "S").charAt(0).toUpperCase();
+        $("sideUserSub").textContent = me.university || "Campus Member";
+      }
+      if (activePage === "profile") renderProfilePage();
+      renderAcceptedRides();
+      applySearch();
+    },
+    err => handleFirestoreError(err, OperationType.LIST, "publicProfiles")
+  ));
 
-  unsubs.push(onSnapshot(query(collection(db, "reviews"), orderBy("createdAt", "desc")), snap => {
-    allReviews = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    applySearch();
-    renderAcceptedRides();
-    renderActivity();
-    if (activePage === "profile") renderProfilePage();
-  }, err => console.warn("Reviews listener:", err.message)));
+  unsubs.push(onSnapshot(
+    query(collection(db, "reviews"), orderBy("createdAt", "desc")),
+    snap => {
+      allReviews = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      applySearch();
+      renderAcceptedRides();
+      renderActivity();
+      if (activePage === "profile") renderProfilePage();
+    },
+    err => handleFirestoreError(err, OperationType.LIST, "reviews")
+  ));
 
   if (currentUser) {
+    unsubs.push(onSnapshot(
+      doc(db, "users", currentUser.uid),
+      snap => {
+        myPrivateProfile = snap.exists() ? snap.data() : null;
+        if (activePage === "profile") renderProfilePage();
+        renderAcceptedRides();
+      },
+      err => {
+        if (err?.code === "permission-denied") return;
+        handleFirestoreError(err, OperationType.GET, `users/${currentUser.uid}`);
+      }
+    ));
+
+    unsubs.push(onSnapshot(
+      query(collection(db, "bookings"), where("riderUid", "==", currentUser.uid)),
+      snap => {
+        riderBookings = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        mergeBookings();
+      },
+      err => handleFirestoreError(err, OperationType.LIST, "bookings")
+    ));
+
+    unsubs.push(onSnapshot(
+      query(collection(db, "bookings"), where("driverUid", "==", currentUser.uid)),
+      snap => {
+        driverBookings = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        mergeBookings();
+      },
+      err => handleFirestoreError(err, OperationType.LIST, "bookings")
+    ));
+
     unsubs.push(onSnapshot(
       query(collection(db, "messages"), where("participants", "array-contains", currentUser.uid)),
       snap => {
@@ -2486,8 +2692,8 @@ function subscribeAll() {
         renderAcceptedRides();
       },
       err => {
-        console.warn("Messages listener:", err.message);
-        if (/permission/i.test(err?.code || err?.message || "")) toast("Chat messages blocked by Firestore security rules.");
+        toast("Could not load chat messages.");
+        handleFirestoreError(err, OperationType.LIST, "messages");
       }
     ));
 
@@ -2514,7 +2720,7 @@ function subscribeAll() {
         }
         renderNotifications();
       },
-      err => console.warn("Notifications listener:", err.message)
+      err => handleFirestoreError(err, OperationType.LIST, "notifications")
     ));
   }
 }
@@ -2522,6 +2728,7 @@ function subscribeAll() {
 if (configured) {
   onAuthStateChanged(auth, u => {
     currentUser = u;
+    updateVerifyBanner();
     if (u) {
       inspectedProfileUid = u.uid;
       const nm = u.displayName || u.email || "Student";
@@ -2532,11 +2739,12 @@ if (configured) {
       const startPage = new URLSearchParams(location.search).get("page") === "accepted" ? "accepted" : "home";
       showPage(startPage);
       subscribeAll();
-      initFcm(false);
+      initBrowserAlerts(false);
     } else {
       clearSubscriptions();
+      myPrivateProfile = null;
+      riderBookings = []; driverBookings = [];
       rawRides = []; allRides = []; allUsers = []; allBookings = []; allReviews = []; allMessages = []; allNotifications = [];
-      fcmActiveToken = "";
       updateChatBadge();
       renderNotifications();
       $("password").value = "";
@@ -2545,7 +2753,7 @@ if (configured) {
   });
 } else {
   showAuth();
-  $("authErr").textContent = "Demo preview: set FIREBASE_* environment variables to enable sign-in.";
+  $("authErr").textContent = "Firebase configuration is unavailable.";
 }
 
 /* Formatting & Stats Helpers */
@@ -2569,6 +2777,8 @@ function formatDateTime(dateStr, timeStr) {
 
 function getUserStats(uid) {
   const userDoc = allUsers.find(u => u.uid === uid) || {};
+  const isSelf = currentUser && uid === currentUser.uid;
+  const priv = isSelf ? (myPrivateProfile || {}) : {};
   const offeredRides = rawRides.filter(r => r.driverUid === uid);
   const joinedBookings = allBookings.filter(b => b.riderUid === uid && (b.status === "accepted" || b.status === "pending"));
   const joinedRideIds = new Set(joinedBookings.map(b => b.rideId));
@@ -2585,12 +2795,12 @@ function getUserStats(uid) {
   const sampleReview = reviewsReceived[0];
   return {
     uid,
-    name: userDoc.name || sampleRide?.driverName || sampleBooking?.riderName || sampleReview?.revieweeName || "Community Member",
-    email: userDoc.email || sampleRide?.driverEmail || sampleBooking?.riderEmail || "",
-    university: userDoc.university || sampleRide?.university || "University not specified",
-    gender: userDoc.gender || sampleRide?.driverGender || "",
-    phone: userDoc.phone || sampleRide?.contactPhone || "",
-    bio: userDoc.bio || "",
+    name: priv.name || userDoc.name || sampleRide?.driverName || sampleBooking?.riderName || sampleReview?.revieweeName || "Community Member",
+    email: isSelf ? (priv.email || currentUser.email || "") : "",
+    university: priv.university || userDoc.university || sampleRide?.university || "University not specified",
+    gender: priv.gender || userDoc.gender || sampleRide?.driverGender || "",
+    phone: isSelf ? (priv.phone || "") : "",
+    bio: priv.bio || userDoc.bio || "",
     offeredRides, joinedRides,
     totalRides: offeredRides.length + joinedRides.length,
     completedTrips: completedOffered.length + completedJoined.length,
@@ -2777,10 +2987,11 @@ function renderAcceptedRides() {
     const offerStats = getUserStats(ride.driverUid);
     const acceptStats = getUserStats(b.riderUid);
 
+    const offerContact = rideContactsMap.get(ride.id) || {};
     const offerName = ride.driverName || offerStats.name;
-    const offerPhone = ride.contactPhone || offerStats.phone || "Not provided";
-    const offerWa = ride.whatsappPhone || ride.contactPhone || offerStats.phone || "";
-    const offerEmail = ride.driverEmail || offerStats.email || "";
+    const offerPhone = offerContact.contactPhone || offerStats.phone || "Not provided";
+    const offerWa = offerContact.whatsappPhone || offerContact.contactPhone || offerStats.phone || "";
+    const offerEmail = offerContact.driverEmail || offerStats.email || "";
 
     const acceptName = b.riderName || acceptStats.name;
     const acceptPhone = b.riderPhone || acceptStats.phone || "Not provided";
@@ -3071,31 +3282,43 @@ $("cancelEditProfileBtn").onclick = () => $("editProfilePanel").classList.add("h
 $("profileForm").onsubmit = async e => {
   e.preventDefault();
   if (!currentUser) return;
+  if (!currentUser.emailVerified) return toast("Please verify your email address first.");
   const name = $("profEditName").value.trim();
   if (!name) return toast("Please enter a display name.");
+  const university = $("profEditUniversity").value;
+  const gender = $("profEditGender").value;
+  const phone = $("profEditPhone").value.trim();
+  const bio = $("profEditBio").value.trim();
   try {
     await updateProfile(currentUser, { displayName: name });
-    await setDoc(doc(db, "users", currentUser.uid), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "users", currentUser.uid), {
       uid: currentUser.uid, name, email: currentUser.email || "",
-      university: $("profEditUniversity").value, gender: $("profEditGender").value,
-      phone: $("profEditPhone").value.trim(), bio: $("profEditBio").value.trim(),
-      updatedAt: serverTimestamp()
+      university, gender, phone, bio, updatedAt: serverTimestamp()
     }, { merge: true });
+    batch.set(doc(db, "publicProfiles", currentUser.uid), {
+      uid: currentUser.uid, name, university, gender, bio, updatedAt: serverTimestamp()
+    }, { merge: true });
+    await batch.commit();
     $("topUserName").textContent = name;
     $("editProfilePanel").classList.add("hidden");
     toast("Profile updated!");
     renderProfilePage();
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    toast(err.message);
+    handleFirestoreError(err, OperationType.WRITE, `users/${currentUser.uid}`);
+  }
 };
 
 /* Rating & Feedback Modal */
 function openRateModal(rideId, revieweeUid, revieweeName, revieweeRole) {
   if (!currentUser) return;
+  if (!currentUser.emailVerified) return toast("Please verify your email address first.");
   const ride = rawRides.find(r => r.id === rideId);
   if (!ride) return;
   if (ride.status !== "closed") return toast("Feedback opens once the ride has ended.");
   const existing = allReviews.find(rv => rv.rideId === rideId && rv.reviewerUid === currentUser.uid && rv.revieweeUid === revieweeUid);
-  let selectedRating = existing ? Number(existing.rating) : 5;
+  let selectedRating = existing ? parseInt(existing.rating, 10) : 5;
   openX(`Feedback for Partner`, `${revieweeName} · ${ride.from} → ${ride.to}`,
     `<form id="rateForm">
       <div class="field"><label>Select rating (1 to 5 stars)</label><div class="star-picker" id="starPicker">
@@ -3107,7 +3330,7 @@ function openRateModal(rideId, revieweeUid, revieweeName, revieweeRole) {
   );
   $("starPicker").querySelectorAll("[data-star]").forEach(btn => {
     btn.onclick = () => {
-      selectedRating = Number(btn.dataset.star);
+      selectedRating = parseInt(btn.dataset.star, 10);
       $("starPicker").querySelectorAll("[data-star]").forEach(b => b.classList.toggle("on", Number(b.dataset.star) <= selectedRating));
     };
   });
@@ -3117,16 +3340,32 @@ function openRateModal(rideId, revieweeUid, revieweeName, revieweeRole) {
     const comment = $("rateComment").value.trim();
     if (!comment) return toast("Please write a short comment.");
     const reviewId = `${rideId}_${currentUser.uid}_${revieweeUid}`;
+    const reviewRef = doc(db, "reviews", reviewId);
+    const cleanRating = parseInt(selectedRating, 10);
     try {
-      await setDoc(doc(db, "reviews", reviewId), {
-        rideId, rideFrom: ride.from, rideTo: ride.to, rideDate: ride.date || "",
-        reviewerUid: currentUser.uid, reviewerName: currentUser.displayName || currentUser.email || "Student",
-        reviewerRole: ride.driverUid === currentUser.uid ? "driver" : "rider",
-        revieweeUid, revieweeName, revieweeRole, rating: selectedRating, comment, createdAt: serverTimestamp()
-      });
+      if (existing) {
+        await updateDoc(reviewRef, {
+          rating: cleanRating,
+          comment,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await setDoc(reviewRef, {
+          rideId, rideFrom: ride.from, rideTo: ride.to, rideDate: ride.date || "",
+          reviewerUid: currentUser.uid, reviewerName: currentUser.displayName || currentUser.email || "Student",
+          reviewerRole: ride.driverUid === currentUser.uid ? "driver" : "rider",
+          revieweeUid, revieweeName, revieweeRole,
+          rating: cleanRating, comment,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
       closeX();
       toast("Thanks! Your rating & feedback has been saved.");
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      toast(err.message);
+      handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, `reviews/${reviewId}`);
+    }
   };
 }
 
@@ -3166,83 +3405,6 @@ function openConfirmModal({ title, sub, message, confirmLabel = "Confirm", onCon
   };
 }
 
-function isPermErr(err) {
-  const txt = `${err?.code || ""} ${err?.message || ""}`;
-  return /permission|insufficient/i.test(txt);
-}
-
-const FIRESTORE_RULES_TEXT = `rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /rides/{rideId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.driverUid == request.auth.uid;
-      allow delete: if request.auth != null && resource.data.driverUid == request.auth.uid;
-      allow update: if request.auth != null && (
-        (resource.data.driverUid == request.auth.uid && request.resource.data.status in ['open','closed'])
-        ||
-        (exists(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid))
-          && get(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid)).data.status in ['accepted','pending']
-          && request.resource.data.status == 'closed')
-      );
-    }
-    match /users/{userId} {
-      allow read: if request.auth != null;
-      allow create, update: if request.auth != null && request.auth.uid == userId;
-    }
-    match /bookings/{bookingId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.riderUid == request.auth.uid && request.resource.data.driverUid != request.auth.uid;
-      allow update: if request.auth != null && (resource.data.driverUid == request.auth.uid || resource.data.riderUid == request.auth.uid);
-      allow delete: if request.auth != null && (resource.data.riderUid == request.auth.uid || resource.data.driverUid == request.auth.uid);
-    }
-    match /messages/{messageId} {
-      allow read: if request.auth != null && request.auth.uid in resource.data.participants;
-      allow create: if request.auth != null && request.resource.data.senderUid == request.auth.uid && request.auth.uid in request.resource.data.participants && get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.status != 'closed';
-    }
-    match /reviews/{reviewId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.reviewerUid == request.auth.uid && request.resource.data.revieweeUid != request.auth.uid;
-      allow update, delete: if request.auth != null && resource.data.reviewerUid == request.auth.uid;
-    }
-    match /fcmTokens/{userId} {
-      allow read, delete: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null && request.auth.uid == userId;
-    }
-    match /notifications/{notificationId} {
-      allow read, delete: if request.auth != null && resource.data.recipientUid == request.auth.uid;
-      allow update: if request.auth != null && resource.data.recipientUid == request.auth.uid;
-      allow create: if request.auth != null && request.resource.data.senderUid == request.auth.uid;
-    }
-  }
-}`;
-
-function showPermissionFixModal(actionLabel) {
-  const pid = firebaseConfig?.projectId || "your Firebase project";
-  openX("Firestore Rules Update Required", `${actionLabel} was blocked by Firebase project (${pid})`, `
-    <p style="font-size:13px;color:var(--ink);margin:0 0 10px;line-height:1.5">
-      Your Firebase project <b>${esc(pid)}</b> still has old Firestore security rules deployed that do not permit writes to <code>bookings</code>, <code>messages</code>, or partner trip completion yet.
-    </p>
-    <p style="font-size:12px;color:var(--muted);margin:0 0 10px;line-height:1.45">
-      Open <b>Firebase Console → Firestore Database → Rules</b>, paste the updated rules below, and click <b>Publish</b>:
-    </p>
-    <textarea id="rulesCopyArea" readonly rows="8" style="width:100%;font-family:monospace;font-size:11px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-soft);color:var(--ink)">${esc(FIRESTORE_RULES_TEXT)}</textarea>
-    <div class="formactions">
-      <button type="button" class="btn-ghost" id="permCloseBtn">Close</button>
-      <button type="button" class="btn-red" id="copyRulesBtn">Copy Rules</button>
-    </div>
-  `);
-  $("permCloseBtn").onclick = closeX;
-  $("copyRulesBtn").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(FIRESTORE_RULES_TEXT);
-      toast("Firestore rules copied! Paste & Publish in Firebase Console.");
-    } catch {
-      $("rulesCopyArea").select();
-      toast("Select and copy the rules box above.");
-    }
-  };
-}
 
 document.addEventListener("input", e => {
   const inp = e.target.closest("[data-chat-form] input[name='msg']");
@@ -3295,6 +3457,7 @@ document.addEventListener("click", async e => {
   const acceptRideBtn = e.target.closest("[data-accept-ride]");
   if (acceptRideBtn && currentUser) {
     e.stopPropagation();
+    if (!currentUser.emailVerified) return toast("Please verify your email address first.");
     const ride = rawRides.find(r => r.id === acceptRideBtn.dataset.acceptRide);
     if (!ride) return;
     if (ride.driverUid === currentUser.uid) return toast("You cannot accept your own offered ride.");
@@ -3304,20 +3467,20 @@ document.addEventListener("click", async e => {
 
     const commitAccept = async (riderPhone) => {
       acceptRideBtn.disabled = true;
+      const bookingId = `${ride.id}_${currentUser.uid}`;
       try {
-        const bookingId = `${ride.id}_${currentUser.uid}`;
         await setDoc(doc(db, "bookings", bookingId), {
           rideId: ride.id, rideFrom: ride.from, rideTo: ride.to, rideDate: ride.date || "", rideTime: ride.time || "",
           driverUid: ride.driverUid, driverName: ride.driverName || "Student",
           riderUid: currentUser.uid, riderName: myName, riderEmail: currentUser.email || "",
           riderPhone: riderPhone || "", status: "accepted",
           createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-        }, { merge: true });
+        });
         if (ride.driverUid && ride.driverUid !== currentUser.uid) {
           dispatchRideOrChatNotification({
             type: "ride_accepted", recipientUid: ride.driverUid, rideId: ride.id, bookingId,
             title: "Your ride was accepted!", body: `${myName} accepted your ride (${ride.from} → ${ride.to}).`
-          });
+          }).catch(() => {});
         }
         openChatBookingIds.add(bookingId);
         selectedRideId = ride.id;
@@ -3325,8 +3488,8 @@ document.addEventListener("click", async e => {
         showPage("accepted");
       } catch (err) {
         acceptRideBtn.disabled = false;
-        if (isPermErr(err)) showPermissionFixModal("Accept Ride");
-        else toast(err.message);
+        toast(err.message);
+        handleFirestoreError(err, OperationType.CREATE, `bookings/${bookingId}`);
       }
     };
 
@@ -3346,7 +3509,13 @@ document.addEventListener("click", async e => {
         const ph = $("acceptPhoneInput").value.trim();
         if (!ph) return toast("Please enter your contact number.");
         try {
-          await setDoc(doc(db, "users", currentUser.uid), { uid: currentUser.uid, phone: ph, updatedAt: serverTimestamp() }, { merge: true });
+          await setDoc(doc(db, "users", currentUser.uid), {
+            uid: currentUser.uid,
+            name: currentUser.displayName || currentUser.email?.split("@")[0] || "Student",
+            email: currentUser.email || "",
+            phone: ph,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
         } catch {}
         closeX();
         await commitAccept(ph);
@@ -3380,10 +3549,12 @@ document.addEventListener("click", async e => {
       message: "Are you sure you want to cancel this accepted ride?",
       confirmLabel: "Cancel Ride",
       onConfirm: async () => {
-        try { await deleteDoc(doc(db, "bookings", bid)); toast("Ride cancelled."); }
-        catch (err) {
-          if (isPermErr(err)) showPermissionFixModal("Cancel Ride");
-          else toast(err.message);
+        try {
+          await deleteDoc(doc(db, "bookings", bid));
+          toast("Ride cancelled.");
+        } catch (err) {
+          toast(err.message);
+          handleFirestoreError(err, OperationType.DELETE, `bookings/${bid}`);
         }
       }
     });
@@ -3418,8 +3589,8 @@ document.addEventListener("click", async e => {
           renderActivity();
           syncWorkspaceSelection();
         } catch (err) {
-          if (isPermErr(err)) showPermissionFixModal("End Ride");
-          else toast(err.message);
+          toast(err.message);
+          handleFirestoreError(err, OperationType.UPDATE, `rides/${rid}`);
         }
       }
     });
@@ -3436,10 +3607,15 @@ document.addEventListener("click", async e => {
       message: "Delete this ride listing permanently?",
       confirmLabel: "Delete Ride",
       onConfirm: async () => {
-        try { await deleteDoc(doc(db, "rides", rid)); toast("Ride deleted."); }
-        catch (err) {
-          if (isPermErr(err)) showPermissionFixModal("Delete Ride");
-          else toast(err.message);
+        try {
+          const batch = writeBatch(db);
+          batch.delete(doc(db, "rides", rid));
+          batch.delete(doc(db, "rideContacts", rid));
+          await batch.commit();
+          toast("Ride deleted.");
+        } catch (err) {
+          toast(err.message);
+          handleFirestoreError(err, OperationType.DELETE, `rides/${rid}`);
         }
       }
     });
@@ -3468,6 +3644,7 @@ document.addEventListener("submit", async e => {
   const chatForm = e.target.closest("[data-chat-form]");
   if (!chatForm || !currentUser) return;
   e.preventDefault();
+  if (!currentUser.emailVerified) return toast("Please verify your email address first.");
   const input = chatForm.querySelector("input[name='msg']");
   const sendBtn = chatForm.querySelector("button[type='submit']");
   const text = (input?.value || "").trim();
@@ -3491,13 +3668,13 @@ document.addEventListener("submit", async e => {
       dispatchRideOrChatNotification({
         type: "new_message", recipientUid, rideId, bookingId,
         title: `New message from ${myName}`, body: text.slice(0, 140)
-      });
+      }).catch(() => {});
     }
   } catch (err) {
     chatDrafts.set(bookingId, text);
     input.value = text;
-    if (isPermErr(err)) showPermissionFixModal("Chat Message");
-    else toast(err.message);
+    toast(err.message);
+    handleFirestoreError(err, OperationType.CREATE, "messages");
   } finally {
     if (sendBtn) sendBtn.disabled = false;
   }
@@ -3507,50 +3684,179 @@ document.addEventListener("submit", async e => {
 $("rideForm").onsubmit = async e => {
   e.preventDefault();
   if (!currentUser || !configured) return toast("Sign in with Firebase configured first.");
+  if (!currentUser.emailVerified) return toast("Please verify your email address before publishing a ride.");
   const university = $('university').value === '__manual__' ? $('manualInstitute').value.trim() : $('university').value;
   const from = $('from').value === '__manual__' ? $('fromManual').value.trim() : $('from').value;
   const to = $('to').value === '__manual__' ? $('toManual').value.trim() : $('to').value;
   if (!university) return toast('Please select or enter your university / institute.');
   if (!from || !to) return toast('Please enter pickup and destination.');
   if (from === to) return toast("Pickup and destination must be different.");
+  const contactPhone = $("contactPhone").value.trim();
+  const whatsappPhone = $("whatsappPhone").value.trim();
+  if (!contactPhone) return toast("Please add a contact phone number.");
   try {
-    const contactPhone = $("contactPhone").value.trim();
-    const whatsappPhone = $("whatsappPhone").value.trim();
-    if (!contactPhone) return toast("Please add a contact phone number.");
-    const docRef = await addDoc(collection(db, "rides"), {
+    const rideRef = doc(collection(db, "rides"));
+    const routeFields = await routeFieldsForPublish(from, to);
+    const batch = writeBatch(db);
+    batch.set(rideRef, {
       from, to, university,
       driverGender: $("driverGender").value,
       genderPreference: $("genderPreference").value,
       date: $("date").value, time: $("time").value,
-      seats: Number($("seats").value), price: Number($("price").value),
-      details: $("details").value, contactPhone, whatsappPhone,
-      ...(await routeFieldsForPublish(from, to)),
-      driverUid: currentUser.uid, driverName: currentUser.displayName || currentUser.email || "Student",
-      driverEmail: currentUser.email || "", createdAt: serverTimestamp(), status: "open"
+      seats: parseInt($("seats").value, 10),
+      price: Number($("price").value),
+      details: ($("details").value || "").trim(),
+      ...routeFields,
+      driverUid: currentUser.uid,
+      driverName: currentUser.displayName || currentUser.email || "Student",
+      createdAt: serverTimestamp(),
+      status: "open"
     });
-    selectedRideId = docRef.id;
+    batch.set(doc(db, "rideContacts", rideRef.id), {
+      rideId: rideRef.id,
+      driverUid: currentUser.uid,
+      contactPhone,
+      whatsappPhone,
+      driverEmail: currentUser.email || "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    await batch.commit();
+    selectedRideId = rideRef.id;
     e.target.reset();
     toast("Your ride is published!");
     showPage("home");
-  } catch (err) { toast(err.message); }
+  } catch (err) {
+    toast(err.message);
+    handleFirestoreError(err, OperationType.WRITE, "rides");
+  }
 };
 
 const today = new Date().toISOString().slice(0, 10);
 $("date").min = today; $("searchDate").min = today;
 
-/* ===================== Workspace Live Map + OSRM Routing + Weather ===================== */
+/* ===================== Google Maps Platform (Maps JS API, Routes API v2, Geocoding v4, Weather API) ===================== */
+const DHAKA_CENTER = { lat: 23.8103, lng: 90.4125 };
+const ATTRIBUTION_ID = "gmp_mcp_codeassist_v1_aistudio";
+const GEO_CACHE_TTL_MS = 29 * 24 * 60 * 60 * 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 const fetchJSON = async (url, ms = 12000) => {
   const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   try {
     const r = await fetch(url, { signal: c.signal, headers: { Accept: "application/json" } });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return await r.json();
+    let data = null;
+    try { data = await r.json(); } catch {}
+    if (r.status === 429 || data?.status === "RESOURCE_EXHAUSTED" || data?.error?.status === "RESOURCE_EXHAUSTED") {
+      window.dispatchEvent(new CustomEvent("gmp-quota-exceeded"));
+      throw new Error("Google Maps quota temporarily exceeded.");
+    }
+    if (!r.ok) throw new Error(data?.error || ("HTTP " + r.status));
+    return data;
   } finally { clearTimeout(t); }
 };
+
+let gmpLibsPromise = null;
+function loadGoogleMapsLibs() {
+  if (!mapsConfigured || !mapsApiKey) {
+    return Promise.reject(new Error("Google Maps API key is not configured."));
+  }
+  if (gmpLibsPromise) return gmpLibsPromise;
+  gmpLibsPromise = new Promise((resolve, reject) => {
+    try {
+      (g => {
+        var h, a, k, p = "The Google Maps JavaScript API", c = "google", l = "importLibrary", q = "__ib__", m = document, b = window;
+        b = b[c] || (b[c] = {});
+        var d = b.maps || (b.maps = {}), r = new Set(), e = new URLSearchParams(), u = () => h || (h = new Promise(async (f, n) => {
+          await (a = m.createElement("script"));
+          e.set("libraries", [...r] + "");
+          for (k in g) e.set(k.replace(/[A-Z]/g, t => "_" + t[0].toLowerCase()), g[k]);
+          e.set("callback", c + ".maps." + q);
+          a.src = "https://maps.googleapis.com/maps/api/js?" + e;
+          d[q] = f;
+          a.onerror = () => { h = n(Error(p + " could not load.")); };
+          a.nonce = m.querySelector("script[nonce]")?.nonce || "";
+          m.head.append(a);
+        }));
+        d[l] ? resolve() : (d[l] = (f, ...n) => r.add(f) && u().then(() => d[l](f, ...n)));
+      })({ key: mapsApiKey, v: "weekly" });
+
+      Promise.all([
+        google.maps.importLibrary("maps"),
+        google.maps.importLibrary("marker"),
+        google.maps.importLibrary("core")
+      ]).then(([mapsLib, markerLib, coreLib]) => {
+        resolve({ ...mapsLib, ...markerLib, ...coreLib });
+      }).catch(err => {
+        gmpLibsPromise = null;
+        reject(err);
+      });
+    } catch (err) {
+      gmpLibsPromise = null;
+      reject(err);
+    }
+  });
+  return gmpLibsPromise;
+}
+
+function triggerMapResize(map) {
+  if (!map || !window.google?.maps?.event) return;
+  try {
+    google.maps.event.trigger(map, "resize");
+  } catch {}
+}
+
+function clearOverlayItem(item) {
+  if (!item) return;
+  try {
+    if (typeof item.setMap === "function") item.setMap(null);
+    else if ("map" in item) item.map = null;
+  } catch {}
+}
+
+function clearOverlayBox(box) {
+  if (!Array.isArray(box)) return;
+  box.forEach(clearOverlayItem);
+  box.length = 0;
+}
+
+function makePinContent(label, variant = "dest") {
+  const el = document.createElement("div");
+  el.className = `gmp-pin ${variant}`;
+  el.textContent = label;
+  return el;
+}
+
+function makeYouDotContent() {
+  const el = document.createElement("div");
+  el.className = "youdot";
+  return el;
+}
+
+function attachMarkerInfo(libs, map, marker, htmlText) {
+  if (!marker || !libs?.InfoWindow) return;
+  const infoWindow = new libs.InfoWindow({ content: htmlText });
+  marker.addListener("click", () => {
+    infoWindow.open({ anchor: marker, map });
+  });
+}
+
 let geoQueue = Promise.resolve();
-function lsGet(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+function lsGet(k) {
+  try {
+    const item = JSON.parse(localStorage.getItem(k));
+    if (!item || typeof item !== "object" || !item.ts || Date.now() - item.ts > GEO_CACHE_TTL_MS) {
+      localStorage.removeItem(k);
+      return null;
+    }
+    return item;
+  } catch { return null; }
+}
+function lsSet(k, v) {
+  try {
+    localStorage.setItem(k, JSON.stringify({ ...v, ts: Date.now() }));
+  } catch {}
+}
 function placeQueries(name) {
   const base = String(name).replace(/\s+/g, " ").trim();
   const noParen = base.replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
@@ -3558,120 +3864,207 @@ function placeQueries(name) {
   return [...new Set([base, noParen, parts[0].replace(/\([^)]*\)/g, "").trim(), parts[parts.length - 1]].filter(Boolean))]
     .map(x => /dhaka|bangladesh/i.test(x) ? x : x + ", Dhaka, Bangladesh");
 }
+
 function geocode(name) {
-  const key = "geo:" + name;
+  const key = "geo_v4:" + name;
   const hit = lsGet(key);
   if (hit) return Promise.resolve(hit);
   const job = geoQueue.then(async () => {
     for (const q of placeQueries(name)) {
       try {
         const d = await fetchJSON("/api/geocode?q=" + encodeURIComponent(q));
-        await sleep(1100);
-        if (d && d[0]) { const p = { lat: +d[0].lat, lng: +d[0].lon, label: d[0].display_name }; lsSet(key, p); return p; }
-      } catch { await sleep(1100); }
+        const first = d?.results?.[0];
+        if (first?.location && Number.isFinite(first.location.latitude) && Number.isFinite(first.location.longitude)) {
+          const p = {
+            lat: Number(first.location.latitude),
+            lng: Number(first.location.longitude),
+            label: first.formattedAddress || q
+          };
+          lsSet(key, p);
+          return p;
+        }
+      } catch (err) {
+        if (/quota/i.test(err?.message || "")) throw err;
+      }
     }
     return null;
   });
   geoQueue = job.catch(() => {});
   return job;
 }
-async function osrm(a, b) {
-  const d = await fetchJSON(`/api/route?fromLat=${encodeURIComponent(a.lat)}&fromLng=${encodeURIComponent(a.lng)}&toLat=${encodeURIComponent(b.lat)}&toLng=${encodeURIComponent(b.lng)}`, 20000);
-  if (d.code !== "Ok" || !d.routes || !d.routes.length) throw new Error("No drivable route found");
-  return d.routes.map((r, i) => ({ i, distance: r.distance, duration: r.duration, coords: r.geometry.coordinates.map(c => [c[1], c[0]]), via: viaRoads(r) }))
-    .sort((x, y) => x.duration - y.duration).map((r, i) => ({ ...r, i }));
+
+function decodePolyline(encoded) {
+  const poly = [];
+  let index = 0, lat = 0, lng = 0;
+  const len = encoded.length;
+  while (index < len) {
+    let b, shift = 0, result = 0;
+    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    const dlat = (result & 1) ? ~(result >> 1) : (result >> 1);
+    lat += dlat;
+    shift = 0; result = 0;
+    do { b = encoded.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+    const dlng = (result & 1) ? ~(result >> 1) : (result >> 1);
+    lng += dlng;
+    poly.push({ lat: lat / 1e5, lng: lng / 1e5 });
+  }
+  return poly;
 }
+
 function viaRoads(r) {
-  const m = new Map();
-  for (const l of r.legs || []) for (const st of l.steps || []) { const n = (st.name || "").trim(); if (n) m.set(n, (m.get(n) || 0) + st.distance); }
-  return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  const weights = new Map();
+  for (const leg of r.legs || []) {
+    for (const step of leg.steps || []) {
+      const instr = String(step.navigationInstruction?.instructions || "").replace(/\s+/g, " ").trim();
+      const match = instr.match(/(?:onto|toward|on|via)\s+([^,\n(]+)/i);
+      const road = (match?.[1] || "").trim();
+      if (road && road.length >= 3 && road.length <= 60) {
+        weights.set(road, (weights.get(road) || 0) + Number(step.distanceMeters || 0));
+      }
+    }
+  }
+  const top = [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
+  if (top.length) return top;
+  if (Array.isArray(r.routeLabels) && r.routeLabels.length) return [r.routeLabels[0].replace(/_/g, " ")];
+  return ["Main Dhaka corridor"];
 }
+
+async function computeGoogleRoutes(a, b) {
+  const d = await fetchJSON(
+    `/api/route?fromLat=${encodeURIComponent(a.lat)}&fromLng=${encodeURIComponent(a.lng)}&toLat=${encodeURIComponent(b.lat)}&toLng=${encodeURIComponent(b.lng)}`,
+    20000
+  );
+  if (!d?.routes || !d.routes.length) throw new Error("No drivable route found");
+  return d.routes.map((r, i) => {
+    const duration = parseInt(String(r.duration || "0").replace(/s$/i, ""), 10) || 0;
+    const distance = Number(r.distanceMeters || 0);
+    const coords = r.polyline?.encodedPolyline ? decodePolyline(r.polyline.encodedPolyline) : [a, b];
+    return { i, distance, duration, coords, via: viaRoads(r) };
+  }).sort((x, y) => x.duration - y.duration).map((r, i) => ({ ...r, i }));
+}
+
 const fmtMin = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
 const fmtKm = m => (m / 1000).toFixed(1) + " km";
 const fmtClock = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const routeCache = new Map();
+
 async function getRouteBundle(from, to) {
   const k = from + "→" + to;
   if (routeCache.has(k)) return routeCache.get(k);
   const a = await geocode(from), b = await geocode(to);
   if (!a) throw new Error(`Couldn't locate "${from}" on the map`);
   if (!b) throw new Error(`Couldn't locate "${to}" on the map`);
-  const routes = await osrm(a, b);
+  const routes = await computeGoogleRoutes(a, b);
   const out = { a, b, routes };
   routeCache.set(k, out);
   return out;
 }
+
 async function routeFieldsForPublish(from, to) {
   try {
     const t = await Promise.race([getRouteBundle(from, to), sleep(9000).then(() => null)]);
     if (!t) return {};
     const f = (t === pBundle && t.routes[pSel]) || t.routes[0];
-    return { routeVia: (f.via || []).join(", "), fromLat: t.a.lat, fromLng: t.a.lng, toLat: t.b.lat, toLng: t.b.lng, distanceKm: +(f.distance / 1000).toFixed(1), durationMin: Math.round(f.duration / 60) };
+    return {
+      routeVia: (f.via || []).join(", "),
+      fromLat: t.a.lat, fromLng: t.a.lng,
+      toLat: t.b.lat, toLng: t.b.lng,
+      distanceKm: +(f.distance / 1000).toFixed(1),
+      durationMin: Math.round(f.duration / 60)
+    };
   } catch { return {}; }
 }
-const WX = { 0:"Clear",1:"Mostly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Fog",51:"Light drizzle",53:"Drizzle",55:"Heavy drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",80:"Rain showers",81:"Rain showers",82:"Violent showers",95:"Thunderstorm",96:"Thunderstorm",99:"Thunderstorm" };
+
 async function weatherAt(p, date, time) {
   const d = await fetchJSON(`/api/weather?lat=${encodeURIComponent(p.lat)}&lng=${encodeURIComponent(p.lng)}`);
-  let idx = 0;
+  const hours = Array.isArray(d?.forecastHours) ? d.forecastHours : [];
+  if (!hours.length) return null;
+  let picked = null;
   if (date && time) {
-    const i = d.hourly.time.indexOf(`${date}T${time.slice(0, 2)}:00`);
-    if (i >= 0) idx = i; else return null;
+    const [yr, mo, dy] = date.split("-").map(Number);
+    const hr = parseInt(time.slice(0, 2), 10);
+    picked = hours.find(h => {
+      const dt = h.displayDateTime;
+      return dt && dt.year === yr && dt.month === mo && dt.day === dy && dt.hours === hr;
+    }) || hours.find(h => {
+      const dt = h.displayDateTime;
+      return dt && dt.year === yr && dt.month === mo && dt.day === dy && Math.abs((dt.hours ?? 0) - hr) <= 1;
+    }) || null;
+    if (!picked) return null;
   } else {
-    const want = new Date().toISOString().slice(0, 13);
-    const i = d.hourly.time.findIndex(t => t >= want);
-    idx = i >= 0 ? i : 0;
+    picked = hours[0];
   }
-  return { temp: Math.round(d.hourly.temperature_2m[idx]), rain: d.hourly.precipitation_probability[idx], text: WX[d.hourly.weathercode[idx]] || "—" };
+  return {
+    temp: Math.round(Number(picked.temperature?.degrees ?? 0)),
+    rain: Math.round(Number(picked.precipitation?.probability?.percent ?? 0)),
+    text: picked.weatherCondition?.description?.text || "—"
+  };
 }
 
-function makeStreetLayer() {
-  let loadedAny = false;
-  let errorCount = 0;
-  let switchedToOsm = false;
-  const layer = L.tileLayer("https://mt{s}.google.com/vt/lyrs=m&hl=en&x={x}&y={y}&z={z}", {
-    subdomains: ["0", "1", "2", "3"],
-    maxZoom: 20,
-    attribution: "© Google"
+async function createGoogleMap(id, center = DHAKA_CENTER, zoom = 12, opts = {}) {
+  const el = $(id);
+  if (!el) return null;
+  const libs = await loadGoogleMapsLibs();
+  return new libs.Map(el, {
+    center,
+    zoom,
+    mapId: "DEMO_MAP_ID",
+    internalUsageAttributionIds: [ATTRIBUTION_ID],
+    mapTypeControl: false,
+    streetViewControl: false,
+    fullscreenControl: false,
+    ...opts
   });
-  layer.on("tileload", () => { loadedAny = true; });
-  layer.on("tileerror", () => {
-    errorCount++;
-    if (!loadedAny && !switchedToOsm && errorCount >= 3) {
-      switchedToOsm = true;
-      layer.options.subdomains = ["a", "b", "c"];
-      layer.options.maxZoom = 19;
-      layer.setUrl("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png");
-    }
-  });
-  return layer;
 }
 
 /* Right-Pane Interactive Workspace Map & Floating Blur Card */
-let wsMap = null, wsStreetLayer = null;
+let wsMap = null;
 let wsRouteLayers = [], wsYouMarker = null, wsLoadSeq = 0, wsCurrentBundle = null, wsCurrentWeather = null;
+let wsMapInitPromise = null;
 
-function ensureWsMap() {
-  if (wsMap) return;
-  wsMap = L.map("wsMap", { zoomControl: false }).setView([23.8103, 90.4125], 12);
-  L.control.zoom({ position: "bottomright" }).addTo(wsMap);
-  wsStreetLayer = makeStreetLayer().addTo(wsMap);
+async function ensureWsMap() {
+  if (wsMap) return wsMap;
+  if (wsMapInitPromise) return wsMapInitPromise;
+  wsMapInitPromise = createGoogleMap("wsMap", DHAKA_CENTER, 12, { zoomControl: true }).then(m => {
+    wsMap = m;
+    return m;
+  }).catch(() => {
+    wsMapInitPromise = null;
+    return null;
+  });
+  return wsMapInitPromise;
 }
 
-$("wsModeMap").onclick = () => {
-  ensureWsMap();
+$("wsModeMap").onclick = async () => {
+  await ensureWsMap();
   $("wsModeMap").classList.add("active");
-  if (wsStreetLayer && !wsMap.hasLayer(wsStreetLayer)) wsStreetLayer.addTo(wsMap);
-  if (wsMap) wsMap.invalidateSize(true);
+  if (wsMap) {
+    wsMap.setMapTypeId("roadmap");
+    triggerMapResize(wsMap);
+  }
 };
+
 $("wsLocateBtn").onclick = () => {
   if (!navigator.geolocation) return toast("Location not supported on this device.");
-  navigator.geolocation.getCurrentPosition(pos => {
-    ensureWsMap();
-    const ll = [pos.coords.latitude, pos.coords.longitude];
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const map = await ensureWsMap();
+    if (!map) return toast("Map unavailable.");
+    const libs = await loadGoogleMapsLibs();
+    const ll = { lat: pos.coords.latitude, lng: pos.coords.longitude };
     if (!wsYouMarker) {
-      wsYouMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="youdot"></div>', iconSize: [14, 14] }) }).addTo(wsMap).bindTooltip("You");
-    } else wsYouMarker.setLatLng(ll);
-    wsMap.setView(ll, 14);
+      wsYouMarker = new libs.AdvancedMarkerElement({
+        map,
+        position: ll,
+        content: makeYouDotContent(),
+        title: "You"
+      });
+      attachMarkerInfo(libs, map, wsYouMarker, "<b>Your live location</b>");
+    } else {
+      wsYouMarker.position = ll;
+      wsYouMarker.map = map;
+    }
+    map.setCenter(ll);
+    map.setZoom(14);
     toast("Centered on your live location.");
   }, () => toast("Could not access your location."));
 };
@@ -3688,24 +4081,24 @@ $("wsOvCollapse").onclick = () => {
   if (window.innerWidth <= 1023) wsOverlayCollapsedMobile = !wsOverlayCollapsedMobile;
   else wsOverlayCollapsedDesktop = !wsOverlayCollapsedDesktop;
   applyWsOverlayCollapseState();
-  setTimeout(() => { if (wsMap) wsMap.invalidateSize(); }, 40);
+  setTimeout(() => triggerMapResize(wsMap), 40);
 };
 $("wsOvHead").addEventListener("click", e => {
   if (e.target.closest("button, a")) return;
   if ($("wsOverlay").classList.contains("is-collapsed")) $("wsOvCollapse").click();
 });
-window.addEventListener("resize", () => {
+window.addEventListener("resize", async () => {
   if (window.innerWidth >= 1024) {
     document.body.classList.remove("mobile-map-open");
     $("appShell")?.classList.remove("mobile-show-map");
-    if (isMapViewportVisible()) ensureWsMap();
+    if (isMapViewportVisible()) await ensureWsMap();
   }
   applyWsOverlayCollapseState();
-  if (wsMap && isMapViewportVisible()) wsMap.invalidateSize();
+  if (wsMap && isMapViewportVisible()) triggerMapResize(wsMap);
 });
 $("wsOvClose").onclick = () => {
   $("wsOverlay").classList.add("hidden");
-  setTimeout(() => { if (wsMap) wsMap.invalidateSize(); }, 40);
+  setTimeout(() => triggerMapResize(wsMap), 40);
 };
 document.querySelectorAll("#wsOvTabs button").forEach(btn => {
   btn.onclick = () => {
@@ -3805,13 +4198,14 @@ function renderWsOverlay(r) {
   } else if (isAccepted && !isEnded) {
     const offerStats = getUserStats(r.driverUid);
     const acceptStats = getUserStats(myBooking.riderUid);
-    const offerPhone = r.contactPhone || offerStats.phone || "Not provided";
+    const offerContact = rideContactsMap.get(r.id) || {};
+    const offerPhone = offerContact.contactPhone || offerStats.phone || "Not provided";
     const acceptPhone = myBooking.riderPhone || acceptStats.phone || "Not provided";
     const partnerUid = isOwn && myBooking.riderUid !== currentUser.uid ? myBooking.riderUid : r.driverUid;
     const isSelfTest = partnerUid === currentUser.uid;
     const pStats = getUserStats(partnerUid);
     const phone = isOwn && !isSelfTest ? acceptPhone : offerPhone;
-    const wa = isOwn && !isSelfTest ? (myBooking.riderPhone || pStats.phone || "") : (r.whatsappPhone || r.contactPhone || pStats.phone || "");
+    const wa = isOwn && !isSelfTest ? (myBooking.riderPhone || pStats.phone || "") : (offerContact.whatsappPhone || offerContact.contactPhone || pStats.phone || "");
     const waDigits = phoneDigits(wa);
     $("wsOvBody").innerHTML = `
       <div class="contact-grid num" style="margin-bottom:10px">
@@ -3828,10 +4222,11 @@ function renderWsOverlay(r) {
 }
 
 async function syncWorkspaceSelection() {
-  if (!isMapViewportVisible() || !wsMap) return;
+  if (!isMapViewportVisible()) return;
+  const map = await ensureWsMap();
+  if (!map) return;
   const r = rawRides.find(x => x.id === selectedRideId) || allRides[0] || rawRides[0];
-  wsRouteLayers.forEach(l => wsMap.removeLayer(l));
-  wsRouteLayers = [];
+  clearOverlayBox(wsRouteLayers);
   if (!r) { $("wsOverlay").classList.add("hidden"); return; }
 
   selectedRideId = r.id;
@@ -3843,20 +4238,43 @@ async function syncWorkspaceSelection() {
   try {
     let b;
     if (r.fromLat != null && r.toLat != null) {
-      const routes = await osrm({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
+      const routes = await computeGoogleRoutes({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
       b = { a: { lat: r.fromLat, lng: r.fromLng }, b: { lat: r.toLat, lng: r.toLng }, routes };
     } else {
       b = await getRouteBundle(r.from, r.to);
     }
     if (seq !== wsLoadSeq || !wsMap) return;
+    const libs = await loadGoogleMapsLibs();
     wsCurrentBundle = b;
 
     const mainRoute = b.routes[0];
-    const line = L.polyline(mainRoute.coords, { color: "#2563EB", weight: 5, opacity: .92 }).addTo(wsMap);
-    const mA = L.circleMarker([b.a.lat, b.a.lng], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#2563EB", fillOpacity: 1 }).addTo(wsMap).bindTooltip("Pickup: " + r.from, { className: "ws-map-pin-tip", direction: "top", offset: [0, -6] });
-    const mB = L.circleMarker([b.b.lat, b.b.lng], { radius: 8, color: "#fff", weight: 2.5, fillColor: "#121316", fillOpacity: 1 }).addTo(wsMap).bindTooltip("Destination: " + r.to, { className: "ws-map-pin-tip", direction: "top", offset: [0, -6] });
+    const line = new libs.Polyline({
+      path: mainRoute.coords,
+      strokeColor: "#2563EB",
+      strokeOpacity: 0.92,
+      strokeWeight: 5,
+      map: wsMap
+    });
+    const mA = new libs.AdvancedMarkerElement({
+      map: wsMap,
+      position: b.a,
+      content: makePinContent("Pickup", "pickup"),
+      title: "Pickup: " + r.from
+    });
+    attachMarkerInfo(libs, wsMap, mA, `<b>Pickup:</b> ${esc(r.from)}`);
+
+    const mB = new libs.AdvancedMarkerElement({
+      map: wsMap,
+      position: b.b,
+      content: makePinContent("Destination", "dest"),
+      title: "Destination: " + r.to
+    });
+    attachMarkerInfo(libs, wsMap, mB, `<b>Destination:</b> ${esc(r.to)}`);
+
     wsRouteLayers.push(line, mA, mB);
-    wsMap.fitBounds(L.latLngBounds(mainRoute.coords), { padding: [54, 54] });
+    const bounds = new libs.LatLngBounds();
+    mainRoute.coords.forEach(pt => bounds.extend(pt));
+    wsMap.fitBounds(bounds, 54);
     renderWsOverlay(r);
 
     weatherAt(b.a, r.date, r.time).then(w => {
@@ -3869,28 +4287,44 @@ async function syncWorkspaceSelection() {
   }
 }
 
-/* Route Modal (for quick full details + satellite zoom) */
-function drawRoutes(map, layerBox, bundle, selIdx, onPick) {
-  layerBox.forEach(l => map.removeLayer(l));
-  layerBox.length = 0;
+/* Route Modal (Google Maps Routes & Destination Preview) */
+async function drawRoutes(map, layerBox, bundle, selIdx, onPick) {
+  clearOverlayBox(layerBox);
+  const libs = await loadGoogleMapsLibs();
   bundle.routes.forEach(r => {
     if (r.i === selIdx) return;
-    const pl = L.polyline(r.coords, { color: "#6B7280", weight: 5, opacity: .75, dashArray: "8 8" }).addTo(map);
-    pl.on("click", () => onPick(r.i));
+    const pl = new libs.Polyline({
+      path: r.coords,
+      strokeOpacity: 0,
+      icons: [{
+        icon: { path: "M 0,-1 0,1", strokeOpacity: 0.85, strokeColor: "#6B7280", scale: 3 },
+        offset: "0",
+        repeat: "16px"
+      }],
+      map
+    });
+    pl.addListener("click", () => onPick(r.i));
     layerBox.push(pl);
   });
   const sel = bundle.routes.find(r => r.i === selIdx);
-  const pl = L.polyline(sel.coords, { color: "#2563EB", weight: 6, opacity: .95 }).addTo(map);
+  const pl = new libs.Polyline({
+    path: sel.coords,
+    strokeColor: "#2563EB",
+    strokeOpacity: 0.95,
+    strokeWeight: 6,
+    map
+  });
   layerBox.push(pl);
-  layerBox.push(L.marker([bundle.a.lat, bundle.a.lng]).addTo(map).bindTooltip("Pickup"));
-  layerBox.push(L.marker([bundle.b.lat, bundle.b.lng]).addTo(map).bindTooltip("Destination"));
-  map.fitBounds(L.latLngBounds(bundle.routes.flatMap(r => r.coords)), { padding: [24, 24] });
+
+  const mA = new libs.AdvancedMarkerElement({ map, position: bundle.a, content: makePinContent("Pickup", "pickup"), title: "Pickup" });
+  const mB = new libs.AdvancedMarkerElement({ map, position: bundle.b, content: makePinContent("Destination", "dest"), title: "Destination" });
+  layerBox.push(mA, mB);
+
+  const bounds = new libs.LatLngBounds();
+  bundle.routes.flatMap(r => r.coords).forEach(pt => bounds.extend(pt));
+  map.fitBounds(bounds, 24);
 }
-function makeMap(id) {
-  const m = L.map(id, { zoomControl: true });
-  makeStreetLayer().addTo(m);
-  return m;
-}
+
 function optionsHTML(bundle, selIdx, depart) {
   const f = bundle.routes[0];
   return bundle.routes.map(r => {
@@ -3901,42 +4335,66 @@ function optionsHTML(bundle, selIdx, depart) {
   }).join("");
 }
 
-let dMap = null, rMap = null, rLayers = [], rBundle = null, rSel = 0, rRide = null, rYou = null, rWatch = null, rYouLine = null;
+let dMap = null, rMap = null, rLayers = [], dLayers = [], rBundle = null, rSel = 0, rRide = null, rYou = null, rWatch = null, rYouLine = null;
 const departOf = r => r && r.date && r.time ? new Date(`${r.date}T${r.time}`) : null;
 function closeRoute() {
   $("rmodal").classList.add("hidden");
   if (rWatch != null) { navigator.geolocation.clearWatch(rWatch); rWatch = null; }
-  if (rMap) { rMap.remove(); rMap = null; }
-  if (dMap) { dMap.remove(); dMap = null; }
+  clearOverlayBox(rLayers);
+  clearOverlayBox(dLayers);
+  clearOverlayItem(rYou);
+  clearOverlayItem(rYouLine);
   rYou = null; rYouLine = null;
+  if ($("rmap")) $("rmap").innerHTML = "";
+  if ($("dmap")) $("dmap").innerHTML = "";
+  rMap = null; dMap = null;
 }
 $("rClose").onclick = closeRoute;
 $("rmodal").addEventListener("click", e => { if (e.target.id === "rmodal") closeRoute(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("rmodal").classList.contains("hidden")) closeRoute(); });
 
-function renderRideModal() {
+async function renderRideModal() {
   const dep = departOf(rRide), sel = rBundle.routes.find(r => r.i === rSel);
   $("rList").innerHTML = optionsHTML(rBundle, rSel, dep);
   document.querySelectorAll("[data-ropt]").forEach(b => b.onclick = () => { rSel = +b.dataset.ropt; renderRideModal(); });
-  drawRoutes(rMap, rLayers, rBundle, rSel, i => { rSel = i; renderRideModal(); });
+  if (rMap) await drawRoutes(rMap, rLayers, rBundle, rSel, i => { rSel = i; renderRideModal(); });
   const info = [`<div>Distance<b class="num">${fmtKm(sel.distance)}</b></div>`, `<div>Travel time<b class="num">${fmtMin(sel.duration)}</b></div>`];
   if (dep && !isNaN(dep)) info.push(`<div>Departs → arrives<b class="num">${fmtClock(dep)} → ${fmtClock(new Date(dep.getTime() + sel.duration * 1000))}</b></div>`);
   info.push(`<div>Fare<b class="num">৳${Number(rRide.price || 0)} / seat</b></div>`);
   $("rInfo").innerHTML = info.join("") + '<div id="rWx">Weather at pickup<b>Loading…</b></div>';
   $("rGmaps").href = `${apiConfig.googleMapsBaseUrl}/dir/?api=1&origin=${rBundle.a.lat},${rBundle.a.lng}&destination=${rBundle.b.lat},${rBundle.b.lng}&travelmode=driving`;
-  drawDestPreview();
+  await drawDestPreview();
 }
-function drawDestPreview() {
+
+async function drawDestPreview() {
   const b = rBundle.b;
   $("dName").textContent = rRide.to;
   $("dEarth").href = `${apiConfig.googleMapsBaseUrl}/search/?api=1&query=${b.lat},${b.lng}`;
-  if (dMap) { dMap.remove(); dMap = null; }
-  dMap = makeMap("dmap");
-  dMap.setView([b.lat, b.lng], 16);
-  L.marker([b.lat, b.lng]).addTo(dMap).bindTooltip("Destination", { permanent: true, direction: "top" });
-  L.circle([b.lat, b.lng], { radius: 120, color: "#E11D48", weight: 2, fillOpacity: .12 }).addTo(dMap);
-  setTimeout(() => dMap && dMap.invalidateSize(), 80);
+  clearOverlayBox(dLayers);
+  if ($("dmap")) $("dmap").innerHTML = "";
+  dMap = await createGoogleMap("dmap", { lat: b.lat, lng: b.lng }, 16);
+  if (!dMap) return;
+  const libs = await loadGoogleMapsLibs();
+  const destPin = new libs.AdvancedMarkerElement({
+    map: dMap,
+    position: { lat: b.lat, lng: b.lng },
+    content: makePinContent("Destination", "dest"),
+    title: rRide.to
+  });
+  const circle = new libs.Circle({
+    center: { lat: b.lat, lng: b.lng },
+    radius: 120,
+    strokeColor: "#E11D48",
+    strokeOpacity: 0.9,
+    strokeWeight: 2,
+    fillColor: "#E11D48",
+    fillOpacity: 0.12,
+    map: dMap
+  });
+  dLayers.push(destPin, circle);
+  setTimeout(() => triggerMapResize(dMap), 80);
 }
+
 async function openRoute(id) {
   const r = rawRides.find(x => x.id === id);
   if (!r) return;
@@ -3946,18 +4404,19 @@ async function openRoute(id) {
   $("rSub").textContent = formatDateTime(r.date, r.time);
   $("rStatus").className = "rstatus"; $("rStatus").textContent = "Finding locations and roads…";
   $("rList").innerHTML = ""; $("rInfo").innerHTML = "";
-  if (rMap) rMap.remove();
-  rMap = makeMap("rmap"); rMap.setView([23.8103, 90.4125], 11);
-  setTimeout(() => rMap.invalidateSize(), 50);
+  clearOverlayBox(rLayers);
+  if ($("rmap")) $("rmap").innerHTML = "";
+  rMap = await createGoogleMap("rmap", DHAKA_CENTER, 11).catch(() => null);
+  setTimeout(() => triggerMapResize(rMap), 50);
   try {
     let b;
     if (r.fromLat != null && r.toLat != null) {
-      const routes = await osrm({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
+      const routes = await computeGoogleRoutes({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
       b = { a: { lat: r.fromLat, lng: r.fromLng }, b: { lat: r.toLat, lng: r.toLng }, routes };
     } else b = await getRouteBundle(r.from, r.to);
     rBundle = b;
     $("rStatus").textContent = b.routes.length > 1 ? `${b.routes.length} routes found — tap one to compare.` : "Only one road option found.";
-    renderRideModal();
+    await renderRideModal();
     weatherAt(b.a, r.date, r.time).then(w => {
       const el = $("rWx");
       if (el) el.innerHTML = w ? `Weather at pickup<b>${w.temp}°C · ${esc(w.text)} · ${w.rain}% rain</b>` : `Weather at pickup<b>Forecast not available yet</b>`;
@@ -3977,15 +4436,21 @@ $("rLocate").onclick = () => {
   rWatch = navigator.geolocation.watchPosition(async pos => {
     const me = { lat: pos.coords.latitude, lng: pos.coords.longitude };
     if (!rMap) return;
-    if (!rYou) rYou = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: "", html: '<div class="youdot"></div>', iconSize: [14, 14] }) }).addTo(rMap).bindTooltip("You");
-    else rYou.setLatLng([me.lat, me.lng]);
+    const libs = await loadGoogleMapsLibs();
+    if (!rYou) {
+      rYou = new libs.AdvancedMarkerElement({ map: rMap, position: me, content: makeYouDotContent(), title: "You" });
+    } else {
+      rYou.position = me;
+    }
     if (Date.now() - last < 15000) return;
     last = Date.now();
     try {
-      const f = (await osrm(me, rBundle.a))[0];
-      if (rYouLine) rMap.removeLayer(rYouLine);
-      rYouLine = L.polyline(f.coords, { color: "#E11D48", weight: 5, opacity: .85 }).addTo(rMap);
-      rMap.fitBounds(L.latLngBounds([...f.coords, ...rBundle.routes[0].coords]), { padding: [24, 24] });
+      const f = (await computeGoogleRoutes(me, rBundle.a))[0];
+      clearOverlayItem(rYouLine);
+      rYouLine = new libs.Polyline({ path: f.coords, strokeColor: "#E11D48", strokeOpacity: 0.85, strokeWeight: 5, map: rMap });
+      const bounds = new libs.LatLngBounds();
+      [...f.coords, ...rBundle.routes[0].coords].forEach(pt => bounds.extend(pt));
+      rMap.fitBounds(bounds, 24);
       $("rStatus").textContent = `You're ${fmtKm(f.distance)} from pickup — about ${fmtMin(f.duration)} by road.`;
     } catch { $("rStatus").className = "rstatus err"; $("rStatus").textContent = "Got location, but couldn't calculate road to pickup."; }
   }, err => {
@@ -4004,15 +4469,15 @@ $("previewRouteBtn").onclick = async () => {
   try {
     pBundle = await getRouteBundle(from, to); pSel = 0;
     $("pmap").classList.remove("hidden");
-    if (!pMap) pMap = makeMap("pmap");
-    setTimeout(() => pMap.invalidateSize(), 50);
-    const paint = () => {
+    if (!pMap) pMap = await createGoogleMap("pmap", DHAKA_CENTER, 12);
+    setTimeout(() => triggerMapResize(pMap), 50);
+    const paint = async () => {
       const dep = $("date").value && $("time").value ? new Date(`${$("date").value}T${$("time").value}`) : null;
       $("postRouteList").innerHTML = optionsHTML(pBundle, pSel, dep);
       $("postRouteList").querySelectorAll("[data-ropt]").forEach(b => b.onclick = () => { pSel = +b.dataset.ropt; paint(); });
-      drawRoutes(pMap, pLayers, pBundle, pSel, i => { pSel = i; paint(); });
+      if (pMap) await drawRoutes(pMap, pLayers, pBundle, pSel, i => { pSel = i; paint(); });
     };
-    paint();
+    await paint();
     const f = pBundle.routes[0];
     st.textContent = `${fmtKm(f.distance)} · about ${fmtMin(f.duration)} on the fastest road.`;
   } catch (e) { st.className = "rstatus err"; st.textContent = e.message || "Couldn't load the route."; }
@@ -4028,52 +4493,100 @@ function reverseGeocode(lat, lng) {
   const job = geoQueue.then(async () => {
     try {
       const d = await fetchJSON(`/api/reverse-geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`);
-      await sleep(1100);
-      const a = d.address || {};
-      return [...new Set([d.name || a.road || a.neighbourhood, a.suburb || a.city_district, a.city || a.town].filter(Boolean))].slice(0, 3).join(", ") || null;
-    } catch { await sleep(1100); return null; }
+      const first = d?.results?.[0];
+      if (!first) return null;
+      const comps = Array.isArray(first.addressComponents) ? first.addressComponents : [];
+      const pick = type => comps.find(c => Array.isArray(c.types) && c.types.includes(type))?.longText || "";
+      const parts = [
+        pick("route") || pick("point_of_interest") || pick("premise"),
+        pick("neighborhood") || pick("sublocality_level_1") || pick("sublocality"),
+        pick("locality")
+      ].filter(Boolean);
+      const compact = [...new Set(parts)].slice(0, 3).join(", ");
+      if (compact) return compact;
+      return String(first.formattedAddress || "").replace(/, Bangladesh$/i, "").trim() || null;
+    } catch { return null; }
   });
   geoQueue = job.catch(() => {});
   return job;
 }
 
-function pickOnMap(which) {
+async function pickOnMap(which) {
   const label = which === "from" ? "pickup" : "destination";
   openX(`Pick ${label} on map`, "Tap the map or drag the pin.",
     `<div id="pkMap"></div><div id="pkStatus" class="rstatus">Tap the map to choose a place.</div><div class="ractions"><button class="btn-ghost" id="pkLive" type="button">📍 Use live location</button><button class="btn-blue" id="pkOk" type="button" disabled>Use this location</button></div>`
   );
-  const m = makeMap("pkMap"), cur = val(which, which + "Manual"), c0 = cur && lsGet("geo:" + cur);
-  m.setView(c0 ? [c0.lat, c0.lng] : [23.8103, 90.4125], c0 ? 16 : 12);
-  setTimeout(() => m.invalidateSize(), 60);
+  const cur = val(which, which + "Manual"), c0 = cur && lsGet("geo_v4:" + cur);
+  const startCenter = c0 ? { lat: c0.lat, lng: c0.lng } : DHAKA_CENTER;
+  let m = null, libs = null;
+  try {
+    libs = await loadGoogleMapsLibs();
+    m = await createGoogleMap("pkMap", startCenter, c0 ? 16 : 12);
+  } catch (err) {
+    if ($("pkStatus")) {
+      $("pkStatus").className = "rstatus err";
+      $("pkStatus").textContent = err?.message || "Could not load Google Maps.";
+    }
+    return;
+  }
+  if (!m || !$("pkMap")) return;
+  setTimeout(() => triggerMapResize(m), 60);
   let pin = null, picked = null, you = null, watch = null, seq = 0;
   const setPin = async (lat, lng, pan) => {
     const my = ++seq; picked = { lat, lng, name: null }; $("pkOk").disabled = true;
-    if (!pin) { pin = L.marker([lat, lng], { draggable: true }).addTo(m); pin.on("dragend", () => { const p = pin.getLatLng(); setPin(p.lat, p.lng); }); }
-    else pin.setLatLng([lat, lng]);
-    if (pan) m.setView([lat, lng], 17);
+    const pos = { lat, lng };
+    if (!pin) {
+      pin = new libs.AdvancedMarkerElement({
+        map: m,
+        position: pos,
+        gmpDraggable: true,
+        content: makePinContent("📍 Pin", "pick"),
+        title: "Drag to adjust"
+      });
+      pin.addListener("dragend", () => {
+        const p = pin.position;
+        if (!p) return;
+        const pLat = typeof p.lat === "function" ? p.lat() : p.lat;
+        const pLng = typeof p.lng === "function" ? p.lng() : p.lng;
+        setPin(pLat, pLng);
+      });
+    } else {
+      pin.position = pos;
+    }
+    if (pan) { m.setCenter(pos); m.setZoom(17); }
     $("pkStatus").className = "rstatus"; $("pkStatus").textContent = "Finding the place name…";
     const nm = await reverseGeocode(lat, lng);
     if (my !== seq || !$("pkStatus")) return;
     picked.name = nm || `Pinned location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
     $("pkStatus").textContent = "📍 " + picked.name; $("pkOk").disabled = false;
   };
-  m.on("click", e => setPin(e.latlng.lat, e.latlng.lng));
+  m.addListener("click", e => {
+    if (e.latLng) setPin(e.latLng.lat(), e.latLng.lng());
+  });
   if (c0) setPin(c0.lat, c0.lng);
   $("pkLive").onclick = () => {
     if (!navigator.geolocation) return toast("Location not supported.");
     $("pkStatus").textContent = "Getting your location…";
     let first = true; if (watch != null) navigator.geolocation.clearWatch(watch);
     watch = navigator.geolocation.watchPosition(pos => {
-      const ll = [pos.coords.latitude, pos.coords.longitude];
-      if (!you) you = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="youdot"></div>', iconSize: [14, 14] }) }).addTo(m).bindTooltip("You (live)");
-      else you.setLatLng(ll);
-      if (first) { first = false; setPin(ll[0], ll[1], true); }
+      const ll = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (!you) {
+        you = new libs.AdvancedMarkerElement({ map: m, position: ll, content: makeYouDotContent(), title: "You (live)" });
+      } else {
+        you.position = ll;
+      }
+      if (first) { first = false; setPin(ll.lat, ll.lng, true); }
     }, err => { $("pkStatus").className = "rstatus err"; $("pkStatus").textContent = err.code === 1 ? "Location permission denied." : "Couldn't get location."; }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   };
-  xCleanup.push(() => { if (watch != null) navigator.geolocation.clearWatch(watch); m.remove(); });
+  xCleanup.push(() => {
+    if (watch != null) navigator.geolocation.clearWatch(watch);
+    clearOverlayItem(pin);
+    clearOverlayItem(you);
+    if ($("pkMap")) $("pkMap").innerHTML = "";
+  });
   $("pkOk").onclick = () => {
     if (!picked || !picked.name) return;
-    lsSet("geo:" + picked.name, { lat: picked.lat, lng: picked.lng, label: picked.name });
+    lsSet("geo_v4:" + picked.name, { lat: picked.lat, lng: picked.lng, label: picked.name });
     const sel = $(which); sel.value = "__manual__"; sel.dispatchEvent(new Event("change"));
     $(which + "Manual").value = picked.name;
     closeX(); toast(`${label[0].toUpperCase() + label.slice(1)} set from the map`); scheduleAutoPreview();
@@ -4092,22 +4605,24 @@ function scheduleAutoPreview() {
 ["from", "to", "fromManual", "toManual"].forEach(id => $(id).addEventListener("change", scheduleAutoPreview));
 
 let pWatch = null, pYou = null;
-$("postLiveBtn").onclick = () => {
+$("postLiveBtn").onclick = async () => {
   const btn = $("postLiveBtn");
   if (!navigator.geolocation) return toast("Location not supported.");
   if (pWatch != null) {
     navigator.geolocation.clearWatch(pWatch); pWatch = null;
-    if (pYou && pMap) pMap.removeLayer(pYou); pYou = null; btn.textContent = "📍 Live location"; return;
+    clearOverlayItem(pYou); pYou = null; btn.textContent = "📍 Live location"; return;
   }
   $("pmap").classList.remove("hidden");
-  if (!pMap) { pMap = makeMap("pmap"); pMap.setView([23.8103, 90.4125], 12); }
-  setTimeout(() => pMap.invalidateSize(), 50);
+  if (!pMap) pMap = await createGoogleMap("pmap", DHAKA_CENTER, 12).catch(() => null);
+  setTimeout(() => triggerMapResize(pMap), 50);
+  const libs = await loadGoogleMapsLibs().catch(() => null);
+  if (!pMap || !libs) return toast("Could not load map.");
   let first = true;
   pWatch = navigator.geolocation.watchPosition(pos => {
-    const ll = [pos.coords.latitude, pos.coords.longitude];
-    if (!pYou) pYou = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="youdot"></div>', iconSize: [14, 14] }) }).addTo(pMap).bindTooltip("You (live)");
-    else pYou.setLatLng(ll);
-    if (first && !pBundle) { first = false; pMap.setView(ll, 16); }
+    const ll = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    if (!pYou) pYou = new libs.AdvancedMarkerElement({ map: pMap, position: ll, content: makeYouDotContent(), title: "You (live)" });
+    else pYou.position = ll;
+    if (first && !pBundle) { first = false; pMap.setCenter(ll); pMap.setZoom(16); }
   }, err => { toast(err.code === 1 ? "Location permission denied." : "Couldn't get location."); navigator.geolocation.clearWatch(pWatch); pWatch = null; btn.textContent = "📍 Live location"; }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
   btn.textContent = "⏹ Stop live location";
 };

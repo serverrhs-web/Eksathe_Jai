@@ -1,5 +1,5 @@
-// Service worker: app shell caching + Firebase Cloud Messaging push notification handling.
-const CACHE = "eksathe-jai-v4";
+// Service worker: offline PWA app shell caching (never caches /api/* responses).
+const CACHE = "eksathe-jai-v5";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -21,46 +21,20 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
 
   // Network first, fall back to cache when offline.
   e.respondWith(
     fetch(req)
       .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+        }
         return res;
       })
       .catch(() => caches.match(req).then((r) => r || caches.match("/")))
   );
-});
-
-self.addEventListener("push", (event) => {
-  if (!event.data) return;
-  let payload = {};
-  try {
-    payload = event.data.json();
-  } catch {
-    payload = { notification: { title: "Eksathe Jai", body: event.data.text() } };
-  }
-
-  const notif = payload.notification || {};
-  const data = payload.data || {};
-  const title = notif.title || data.title || "Eksathe Jai Update";
-  const options = {
-    body: notif.body || data.body || "You have a new ride or chat update.",
-    icon: notif.icon || "/icons/icon-192.png",
-    badge: "/icons/icon-192.png",
-    tag: data.bookingId ? `eksathe-${data.type || "msg"}-${data.bookingId}` : "eksathe-update",
-    renotify: true,
-    data: {
-      url: data.url || "/?page=accepted",
-      page: data.page || "accepted",
-      bookingId: data.bookingId || "",
-      rideId: data.rideId || ""
-    }
-  };
-
-  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
@@ -74,7 +48,7 @@ self.addEventListener("notificationclick", (event) => {
         if ("focus" in client) {
           client.focus();
           client.postMessage({
-            type: "FCM_NAVIGATE",
+            type: "APP_NAVIGATE",
             page: notifData.page || "accepted",
             bookingId: notifData.bookingId || ""
           });

@@ -2,104 +2,140 @@
   "entities": {
     "Ride": {
       "title": "Ride",
-      "description": "A campus ride listing offered by a student.",
+      "description": "A campus ride listing offered by a student without exposing private contact details.",
       "type": "object",
       "properties": {
-        "from": { "type": "string" },
-        "to": { "type": "string" },
-        "university": { "type": "string" },
-        "driverGender": { "type": "string" },
+        "from": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "to": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "university": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "driverGender": { "type": "string", "enum": ["", "female", "male", "other"] },
         "genderPreference": { "type": "string", "enum": ["all", "female", "male"] },
-        "date": { "type": "string" },
-        "time": { "type": "string" },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 20 },
         "seats": { "type": "number" },
         "price": { "type": "number" },
-        "details": { "type": "string" },
-        "contactPhone": { "type": "string" },
-        "whatsappPhone": { "type": "string" },
-        "driverUid": { "type": "string" },
-        "driverName": { "type": "string" },
-        "driverEmail": { "type": "string" },
+        "details": { "type": "string", "maxLength": 1000 },
+        "routeVia": { "type": "string", "maxLength": 300 },
+        "fromLat": { "type": "number" },
+        "fromLng": { "type": "number" },
+        "toLat": { "type": "number" },
+        "toLng": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "status": { "type": "string", "enum": ["open", "closed"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "closedAt": { "type": "string", "format": "date-time" },
+        "closedBy": { "type": "string", "maxLength": 128 }
       },
-      "required": ["from", "to", "driverUid", "price", "seats", "status"]
+      "required": ["from", "to", "university", "driverGender", "genderPreference", "date", "time", "seats", "price", "details", "driverUid", "driverName", "status", "createdAt"]
+    },
+    "RideContact": {
+      "title": "RideContact",
+      "description": "Private ride contact information shared only with the ride owner and accepted riders.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contactPhone": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "whatsappPhone": { "type": "string", "maxLength": 40 },
+        "driverEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "driverUid", "contactPhone", "createdAt", "updatedAt"]
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Campus ride-share community profile for a student.",
+      "description": "Private owner-only account record including email and phone PII.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "name": { "type": "string" },
-        "email": { "type": "string" },
-        "university": { "type": "string" },
-        "gender": { "type": "string" },
-        "phone": { "type": "string" },
-        "bio": { "type": "string" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "university": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["", "female", "male", "other"] },
+        "phone": { "type": "string", "maxLength": 40 },
+        "bio": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "name"]
+      "required": ["uid", "name", "email", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public campus member profile without email or phone PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "university": { "type": "string", "maxLength": 160 },
+        "gender": { "type": "string", "enum": ["", "female", "male", "other"] },
+        "bio": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "updatedAt"]
     },
     "Booking": {
       "title": "Booking",
-      "description": "Accepted ride booking linking driver and rider.",
+      "description": "Private accepted ride booking linking driver and rider.",
       "type": "object",
       "properties": {
-        "rideId": { "type": "string" },
-        "driverUid": { "type": "string" },
-        "driverName": { "type": "string" },
-        "riderUid": { "type": "string" },
-        "riderName": { "type": "string" },
-        "riderEmail": { "type": "string" },
-        "riderPhone": { "type": "string" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rideFrom": { "type": "string", "maxLength": 200 },
+        "rideTo": { "type": "string", "maxLength": 200 },
+        "rideDate": { "type": "string", "maxLength": 20 },
+        "rideTime": { "type": "string", "maxLength": 20 },
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "riderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "riderName": { "type": "string", "maxLength": 120 },
+        "riderEmail": { "type": "string", "maxLength": 160 },
+        "riderPhone": { "type": "string", "maxLength": 40 },
         "status": { "type": "string", "enum": ["pending", "accepted", "declined", "cancelled"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["rideId", "driverUid", "riderUid", "status"]
+      "required": ["rideId", "driverUid", "riderUid", "status", "createdAt", "updatedAt"]
     },
     "Message": {
       "title": "Message",
-      "description": "Private chat message between accepted ride participants.",
+      "description": "Private chat message between two accepted ride participants.",
       "type": "object",
       "properties": {
-        "bookingId": { "type": "string" },
-        "rideId": { "type": "string" },
-        "driverUid": { "type": "string" },
-        "riderUid": { "type": "string" },
-        "participants": { "type": "string" },
-        "senderUid": { "type": "string" },
-        "senderName": { "type": "string" },
-        "text": { "type": "string", "maxLength": 1000 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "driverUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "riderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participants": { "type": "array" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["bookingId", "participants", "senderUid", "text"]
+      "required": ["bookingId", "rideId", "driverUid", "riderUid", "participants", "senderUid", "senderName", "text", "createdAt"]
     },
     "Review": {
       "title": "Review",
       "description": "Post-trip rating and review left after a ride is closed.",
       "type": "object",
       "properties": {
-        "rideId": { "type": "string" },
-        "reviewerUid": { "type": "string" },
-        "revieweeUid": { "type": "string" },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rideFrom": { "type": "string", "maxLength": 200 },
+        "rideTo": { "type": "string", "maxLength": 200 },
+        "rideDate": { "type": "string", "maxLength": 20 },
+        "reviewerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reviewerName": { "type": "string", "maxLength": 120 },
+        "reviewerRole": { "type": "string", "enum": ["driver", "rider"] },
+        "revieweeUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "revieweeName": { "type": "string", "maxLength": 120 },
         "revieweeRole": { "type": "string", "enum": ["driver", "rider"] },
         "rating": { "type": "number" },
-        "comment": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["rideId", "reviewerUid", "revieweeUid", "rating", "comment"]
-    },
-    "FcmTokenRecord": {
-      "title": "FcmTokenRecord",
-      "description": "Registered FCM Web Push tokens per user.",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string" },
-        "tokens": { "type": "string" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "tokens"]
+      "required": ["rideId", "reviewerUid", "revieweeUid", "revieweeRole", "rating", "comment", "createdAt", "updatedAt"]
     },
     "Notification": {
       "title": "Notification",
@@ -107,30 +143,39 @@
       "type": "object",
       "properties": {
         "type": { "type": "string", "enum": ["ride_accepted", "new_message"] },
-        "senderUid": { "type": "string" },
-        "recipientUid": { "type": "string" },
-        "rideId": { "type": "string" },
-        "bookingId": { "type": "string" },
-        "title": { "type": "string" },
-        "body": { "type": "string" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rideId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["type", "senderUid", "recipientUid", "title", "body", "read"]
+      "required": ["type", "senderUid", "recipientUid", "rideId", "bookingId", "title", "body", "read", "createdAt"]
     }
   },
   "firestore": {
     "/rides/{rideId}": {
       "schema": { "$ref": "#/entities/Ride" },
-      "description": "Student-offered rides and trip status."
+      "description": "Student-offered rides and trip status (non-PII)."
+    },
+    "/rideContacts/{rideId}": {
+      "schema": { "$ref": "#/entities/RideContact" },
+      "description": "Private phone, WhatsApp, and email contact details for a ride."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Student community profiles."
+      "description": "Private owner-only user profiles including PII."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public campus community profiles without PII."
     },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
-      "description": "Accepted ride bookings."
+      "description": "Private ride bookings readable only by driver and rider."
     },
     "/messages/{messageId}": {
       "schema": { "$ref": "#/entities/Message" },
@@ -140,13 +185,9 @@
       "schema": { "$ref": "#/entities/Review" },
       "description": "Completed-trip ratings and reviews."
     },
-    "/fcmTokens/{userId}": {
-      "schema": { "$ref": "#/entities/FcmTokenRecord" },
-      "description": "FCM Web Push device tokens per user."
-    },
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/Notification" },
-      "description": "Real-time ride and chat alerts."
+      "description": "Real-time ride and chat alerts scoped to recipient."
     }
   }
 }

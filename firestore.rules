@@ -1,125 +1,476 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLongId(id) {
+      return id is string && id.size() > 0 && id.size() <= 256 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidRide(data) {
+      return data.keys().hasAll([
+        'from', 'to', 'university', 'driverGender', 'genderPreference',
+        'date', 'time', 'seats', 'price', 'details', 'driverUid',
+        'driverName', 'status', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'from', 'to', 'university', 'driverGender', 'genderPreference',
+        'date', 'time', 'seats', 'price', 'details', 'driverUid',
+        'driverName', 'status', 'createdAt', 'closedAt', 'closedBy',
+        'routeVia', 'fromLat', 'fromLng', 'toLat', 'toLng', 'distanceKm', 'durationMin'
+      ])
+      && data.from is string && data.from.size() > 0 && data.from.size() <= 200
+      && data.to is string && data.to.size() > 0 && data.to.size() <= 200
+      && data.from != data.to
+      && data.university is string && data.university.size() > 0 && data.university.size() <= 160
+      && data.driverGender is string && data.driverGender in ['', 'female', 'male', 'other']
+      && data.genderPreference is string && data.genderPreference in ['all', 'female', 'male']
+      && data.date is string && data.date.size() <= 20
+      && data.time is string && data.time.size() <= 20
+      && data.seats is int && data.seats >= 1 && data.seats <= 6
+      && data.price is number && data.price >= 0 && data.price <= 100000
+      && data.details is string && data.details.size() <= 1000
+      && data.driverUid is string && isValidId(data.driverUid)
+      && data.driverName is string && data.driverName.size() > 0 && data.driverName.size() <= 120
+      && data.status is string && data.status in ['open', 'closed']
+      && data.createdAt is timestamp
+      && (!('closedAt' in data) || data.closedAt is timestamp)
+      && (!('closedBy' in data) || (data.closedBy is string && isValidId(data.closedBy)))
+      && (!('routeVia' in data) || (data.routeVia is string && data.routeVia.size() <= 300))
+      && (!('fromLat' in data) || data.fromLat is number)
+      && (!('fromLng' in data) || data.fromLng is number)
+      && (!('toLat' in data) || data.toLat is number)
+      && (!('toLng' in data) || data.toLng is number)
+      && (!('distanceKm' in data) || data.distanceKm is number)
+      && (!('durationMin' in data) || data.durationMin is number);
+    }
+
+    function isValidRideContact(data, rideId) {
+      return data.keys().hasAll(['rideId', 'driverUid', 'contactPhone', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['rideId', 'driverUid', 'contactPhone', 'whatsappPhone', 'driverEmail', 'createdAt', 'updatedAt'])
+        && data.rideId is string && data.rideId == rideId && isValidId(data.rideId)
+        && data.driverUid is string && isValidId(data.driverUid)
+        && data.contactPhone is string && data.contactPhone.size() >= 3 && data.contactPhone.size() <= 40
+        && (!('whatsappPhone' in data) || (data.whatsappPhone is string && data.whatsappPhone.size() <= 40))
+        && (!('driverEmail' in data) || (data.driverEmail is string && data.driverEmail.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'university', 'gender', 'phone', 'bio', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() <= 160
+        && (!('university' in data) || (data.university is string && data.university.size() <= 160))
+        && (!('gender' in data) || (data.gender is string && data.gender in ['', 'female', 'male', 'other']))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'university', 'gender', 'bio', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && (!('university' in data) || (data.university is string && data.university.size() <= 160))
+        && (!('gender' in data) || (data.gender is string && data.gender in ['', 'female', 'male', 'other']))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 300))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll(['rideId', 'driverUid', 'riderUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'rideId', 'rideFrom', 'rideTo', 'rideDate', 'rideTime',
+          'driverUid', 'driverName', 'riderUid', 'riderName',
+          'riderEmail', 'riderPhone', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.rideId is string && isValidId(data.rideId)
+        && data.driverUid is string && isValidId(data.driverUid)
+        && data.riderUid is string && isValidId(data.riderUid)
+        && data.driverUid != data.riderUid
+        && bookingId == data.rideId + '_' + data.riderUid
+        && (!('rideFrom' in data) || (data.rideFrom is string && data.rideFrom.size() <= 200))
+        && (!('rideTo' in data) || (data.rideTo is string && data.rideTo.size() <= 200))
+        && (!('rideDate' in data) || (data.rideDate is string && data.rideDate.size() <= 20))
+        && (!('rideTime' in data) || (data.rideTime is string && data.rideTime.size() <= 20))
+        && (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 120))
+        && (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 120))
+        && (!('riderEmail' in data) || (data.riderEmail is string && data.riderEmail.size() <= 160))
+        && (!('riderPhone' in data) || (data.riderPhone is string && data.riderPhone.size() <= 40))
+        && data.status is string && data.status in ['pending', 'accepted', 'declined', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+        'bookingId', 'rideId', 'driverUid', 'riderUid',
+        'participants', 'senderUid', 'senderName', 'text', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'bookingId', 'rideId', 'driverUid', 'riderUid',
+        'participants', 'senderUid', 'senderName', 'text', 'createdAt'
+      ])
+      && data.bookingId is string && isValidLongId(data.bookingId)
+      && data.rideId is string && isValidId(data.rideId)
+      && data.driverUid is string && isValidId(data.driverUid)
+      && data.riderUid is string && isValidId(data.riderUid)
+      && data.bookingId == data.rideId + '_' + data.riderUid
+      && data.participants is list
+      && data.participants.size() == 2
+      && data.participants[0] is string && data.participants[1] is string
+      && data.driverUid in data.participants
+      && data.riderUid in data.participants
+      && data.senderUid is string && isValidId(data.senderUid)
+      && data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 120
+      && data.text is string && data.text.size() > 0 && data.text.size() <= 1000
+      && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasAll([
+        'rideId', 'reviewerUid', 'revieweeUid', 'revieweeRole',
+        'rating', 'comment', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'rideId', 'rideFrom', 'rideTo', 'rideDate',
+        'reviewerUid', 'reviewerName', 'reviewerRole',
+        'revieweeUid', 'revieweeName', 'revieweeRole',
+        'rating', 'comment', 'createdAt', 'updatedAt'
+      ])
+      && data.rideId is string && isValidId(data.rideId)
+      && data.reviewerUid is string && isValidId(data.reviewerUid)
+      && data.revieweeUid is string && isValidId(data.revieweeUid)
+      && data.reviewerUid != data.revieweeUid
+      && reviewId == data.rideId + '_' + data.reviewerUid + '_' + data.revieweeUid
+      && (!('rideFrom' in data) || (data.rideFrom is string && data.rideFrom.size() <= 200))
+      && (!('rideTo' in data) || (data.rideTo is string && data.rideTo.size() <= 200))
+      && (!('rideDate' in data) || (data.rideDate is string && data.rideDate.size() <= 20))
+      && (!('reviewerName' in data) || (data.reviewerName is string && data.reviewerName.size() <= 120))
+      && (!('reviewerRole' in data) || (data.reviewerRole is string && data.reviewerRole in ['driver', 'rider']))
+      && (!('revieweeName' in data) || (data.revieweeName is string && data.revieweeName.size() <= 120))
+      && data.revieweeRole is string && data.revieweeRole in ['driver', 'rider']
+      && data.rating is int && data.rating >= 1 && data.rating <= 5
+      && data.comment is string && data.comment.size() > 0 && data.comment.size() <= 1000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'type', 'senderUid', 'recipientUid', 'rideId',
+        'bookingId', 'title', 'body', 'read', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'type', 'senderUid', 'senderName', 'recipientUid',
+        'rideId', 'bookingId', 'title', 'body', 'read', 'createdAt'
+      ])
+      && data.type is string && data.type in ['ride_accepted', 'new_message']
+      && data.senderUid is string && isValidId(data.senderUid)
+      && (!('senderName' in data) || (data.senderName is string && data.senderName.size() <= 120))
+      && data.recipientUid is string && isValidId(data.recipientUid)
+      && data.senderUid != data.recipientUid
+      && data.rideId is string && isValidId(data.rideId)
+      && data.bookingId is string && isValidLongId(data.bookingId)
+      && data.title is string && data.title.size() > 0 && data.title.size() <= 140
+      && data.body is string && data.body.size() > 0 && data.body.size() <= 300
+      && data.read is bool
+      && data.createdAt is timestamp;
+    }
+
     match /rides/{rideId} {
-      // Signed-in users can view rides.
-      allow read: if request.auth != null;
-      // Users can publish only rides owned by their own account.
-      allow create: if request.auth != null
-        && request.resource.data.driverUid == request.auth.uid
-        && request.resource.data.from is string
-        && request.resource.data.to is string
-        && request.resource.data.from != request.resource.data.to
-        && request.resource.data.price is number
-        && request.resource.data.seats is int;
-      allow delete: if request.auth != null
-        && resource.data.driverUid == request.auth.uid;
-      allow update: if request.auth != null && (
-        (resource.data.driverUid == request.auth.uid
-          && request.resource.data.driverUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','closedAt','seats','closedBy'])
-          && request.resource.data.status in ['open','closed'])
-        ||
-        (exists(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid))
-          && get(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid)).data.status in ['accepted','pending']
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','closedAt','closedBy'])
-          && request.resource.data.status == 'closed')
-      );
+      allow get: if isSignedIn() && isValidId(rideId);
+      allow list: if isSignedIn() && existing().status in ['open', 'closed'];
+
+      allow create: if isVerified()
+        && isValidId(rideId)
+        && isValidRide(incoming())
+        && incoming().driverUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && !('closedAt' in incoming())
+        && !('closedBy' in incoming());
+
+      allow update: if isVerified()
+        && isValidId(rideId)
+        && isValidRide(incoming())
+        && existing().status == 'open'
+        && incoming().driverUid == existing().driverUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            existing().driverUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAt', 'seats', 'closedBy'])
+            && (
+              incoming().status == 'open'
+              || (incoming().status == 'closed' && incoming().closedAt == request.time && incoming().closedBy == request.auth.uid)
+            )
+          )
+          ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAt', 'closedBy'])
+            && incoming().status == 'closed'
+            && incoming().closedAt == request.time
+            && incoming().closedBy == request.auth.uid
+            && exists(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid)).data.status in ['accepted', 'pending']
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(rideId)
+        && existing().driverUid == request.auth.uid;
+    }
+
+    match /rideContacts/{rideId} {
+      allow get: if isSignedIn()
+        && isValidId(rideId)
+        && (
+          existing().driverUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/bookings/$(rideId + '_' + request.auth.uid)).data.status in ['accepted', 'pending']
+          )
+        );
+
+      allow create: if isVerified()
+        && isValidId(rideId)
+        && isValidRideContact(incoming(), rideId)
+        && incoming().driverUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/rides/$(rideId))
+        && getAfter(/databases/$(database)/documents/rides/$(rideId)).data.driverUid == request.auth.uid;
+
+      allow update: if isVerified()
+        && isValidId(rideId)
+        && isValidRideContact(incoming(), rideId)
+        && existing().driverUid == request.auth.uid
+        && incoming().driverUid == existing().driverUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['contactPhone', 'whatsappPhone', 'driverEmail', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidId(rideId)
+        && existing().driverUid == request.auth.uid;
     }
 
     match /users/{userId} {
-      // Signed-in members can view community profiles (total rides, ratings, reviews).
-      allow read: if request.auth != null;
-      // Users can only create or update their own profile.
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.uid == request.auth.uid;
+      allow get: if isOwner(userId) && isValidId(userId);
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'university', 'gender', 'phone', 'bio', 'updatedAt']);
+    }
+
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().uid is string;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'university', 'gender', 'bio', 'updatedAt']);
     }
 
     match /bookings/{bookingId} {
-      // Signed-in members can view trip bookings to coordinate accepted rides.
-      allow read: if request.auth != null;
-      // Riders can accept/request a seat on another partner's ride (never their own).
-      allow create: if request.auth != null
-        && request.resource.data.riderUid == request.auth.uid
-        && request.resource.data.driverUid != request.auth.uid
-        && request.resource.data.status in ['pending', 'accepted'];
-      // Drivers can accept/decline; riders can cancel or re-accept their own booking.
-      allow update: if request.auth != null && (
-        (resource.data.driverUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
-          && request.resource.data.status in ['accepted','declined'])
-        ||
-        (resource.data.riderUid == request.auth.uid
-          && request.resource.data.riderUid == resource.data.riderUid
-          && request.resource.data.driverUid == resource.data.driverUid
-          && request.resource.data.rideId == resource.data.rideId
-          && request.resource.data.status in ['accepted','cancelled'])
-      );
-      allow delete: if request.auth != null
-        && (resource.data.riderUid == request.auth.uid || resource.data.driverUid == request.auth.uid);
+      allow get: if isSignedIn()
+        && isValidLongId(bookingId)
+        && (existing().driverUid == request.auth.uid || existing().riderUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && (existing().driverUid == request.auth.uid || existing().riderUid == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidLongId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().riderUid == request.auth.uid
+        && incoming().driverUid != request.auth.uid
+        && incoming().status in ['pending', 'accepted']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
+        && get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.status == 'open'
+        && get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.driverUid == incoming().driverUid;
+
+      allow update: if isVerified()
+        && isValidLongId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && existing().status in ['pending', 'accepted']
+        && incoming().rideId == existing().rideId
+        && incoming().driverUid == existing().driverUid
+        && incoming().riderUid == existing().riderUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (existing().driverUid == request.auth.uid && incoming().status in ['accepted', 'declined'])
+          ||
+          (existing().riderUid == request.auth.uid && incoming().status in ['accepted', 'cancelled'])
+        );
+
+      allow delete: if isVerified()
+        && isValidLongId(bookingId)
+        && (existing().riderUid == request.auth.uid || existing().driverUid == request.auth.uid);
     }
 
     match /messages/{messageId} {
-      // Only chat participants can read private trip messages.
-      allow read: if request.auth != null
-        && request.auth.uid in resource.data.participants;
-      // Only a participant of an active (non-closed) ride booking can send a message.
-      allow create: if request.auth != null
-        && request.resource.data.senderUid == request.auth.uid
-        && request.auth.uid in request.resource.data.participants
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 1000
-        && request.resource.data.rideId is string
-        && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
-        && get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.status != 'closed';
+      allow get: if isSignedIn()
+        && isValidId(messageId)
+        && request.auth.uid in existing().participants;
+      allow list: if isSignedIn()
+        && request.auth.uid in existing().participants;
+
+      allow create: if isVerified()
+        && isValidId(messageId)
+        && isValidMessage(incoming())
+        && incoming().senderUid == request.auth.uid
+        && request.auth.uid in incoming().participants
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status in ['pending', 'accepted']
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.driverUid == incoming().driverUid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.riderUid == incoming().riderUid
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
+        && get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.status == 'open';
     }
 
     match /reviews/{reviewId} {
-      // Signed-in users can read ratings and reviews on profiles.
-      allow read: if request.auth != null;
-      // Users can rate drivers or riders only after the ride is closed, and cannot rate themselves.
-      allow create: if request.auth != null
-        && request.resource.data.reviewerUid == request.auth.uid
-        && request.resource.data.revieweeUid != request.auth.uid
-        && request.resource.data.rating is int
-        && request.resource.data.rating >= 1
-        && request.resource.data.rating <= 5
-        && request.resource.data.comment is string
-        && request.resource.data.rideId is string
-        && get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.status == 'closed';
-      allow update, delete: if request.auth != null
-        && resource.data.reviewerUid == request.auth.uid;
-    }
+      allow get: if isSignedIn() && isValidLongId(reviewId);
+      allow list: if isSignedIn() && existing().rating is int;
 
-    match /fcmTokens/{userId} {
-      // Only the token owner can read or manage their own FCM device tokens.
-      allow read, delete: if request.auth != null
-        && request.auth.uid == userId;
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.tokens is list;
+      allow create: if isVerified()
+        && isValidLongId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && incoming().reviewerUid == request.auth.uid
+        && incoming().revieweeUid != request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
+        && get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.status == 'closed'
+        && (
+          (
+            get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.driverUid == request.auth.uid
+            && exists(/databases/$(database)/documents/bookings/$(incoming().rideId + '_' + incoming().revieweeUid))
+            && get(/databases/$(database)/documents/bookings/$(incoming().rideId + '_' + incoming().revieweeUid)).data.status in ['pending', 'accepted']
+          )
+          ||
+          (
+            get(/databases/$(database)/documents/rides/$(incoming().rideId)).data.driverUid == incoming().revieweeUid
+            && exists(/databases/$(database)/documents/bookings/$(incoming().rideId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/bookings/$(incoming().rideId + '_' + request.auth.uid)).data.status in ['pending', 'accepted']
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidLongId(reviewId)
+        && isValidReview(incoming(), reviewId)
+        && existing().reviewerUid == request.auth.uid
+        && incoming().rideId == existing().rideId
+        && incoming().reviewerUid == existing().reviewerUid
+        && incoming().revieweeUid == existing().revieweeUid
+        && incoming().revieweeRole == existing().revieweeRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidLongId(reviewId)
+        && existing().reviewerUid == request.auth.uid;
     }
 
     match /notifications/{notificationId} {
-      // Recipients can read, mark read, or dismiss their own notifications.
-      allow read, delete: if request.auth != null
-        && resource.data.recipientUid == request.auth.uid;
-      allow update: if request.auth != null
-        && resource.data.recipientUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-        && request.resource.data.read is bool;
-      // Signed-in participants can dispatch a notification to another member.
-      allow create: if request.auth != null
-        && request.resource.data.senderUid == request.auth.uid
-        && request.resource.data.recipientUid is string
-        && request.resource.data.recipientUid != request.auth.uid
-        && request.resource.data.type in ['ride_accepted', 'new_message']
-        && request.resource.data.title is string
-        && request.resource.data.body is string
-        && request.resource.data.read == false;
+      allow get: if isSignedIn()
+        && isValidId(notificationId)
+        && existing().recipientUid == request.auth.uid;
+      allow list: if isSignedIn()
+        && existing().recipientUid == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().senderUid == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && (
+          (
+            get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.driverUid == request.auth.uid
+            && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.riderUid == incoming().recipientUid
+          )
+          ||
+          (
+            get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.riderUid == request.auth.uid
+            && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.driverUid == incoming().recipientUid
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && existing().recipientUid == request.auth.uid
+        && incoming().type == existing().type
+        && incoming().senderUid == existing().senderUid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().rideId == existing().rideId
+        && incoming().bookingId == existing().bookingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read is bool;
+
+      allow delete: if isVerified()
+        && isValidId(notificationId)
+        && existing().recipientUid == request.auth.uid;
     }
   }
 }
