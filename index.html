@@ -550,19 +550,30 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .map-controls{
   position:absolute;top:16px;right:16px;z-index:400;
   display:flex;align-items:center;gap:4px;padding:4px;border-radius:12px;
-  background:rgba(255,255,255,.82);
+  background:rgba(255,255,255,.92);
   backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);
-  border:1px solid rgba(255,255,255,.88);
-  box-shadow:0 12px 28px rgba(17,24,39,.12),inset 0 1px 0 rgba(255,255,255,.92);
+  border:1px solid rgba(17,24,39,.08);
+  box-shadow:0 10px 26px rgba(17,24,39,.12),inset 0 1px 0 rgba(255,255,255,.95);
 }
 .map-controls button{
   padding:7px 12px;border-radius:8px;font-size:12px;font-weight:700;color:var(--muted);
   white-space:nowrap;transition:all .15s;display:inline-flex;align-items:center;justify-content:center;gap:5px;
 }
 .map-controls button.active{
-  background:var(--red);color:#fff;
+  background:var(--black);color:#fff;
 }
 .map-controls #wsLocateBtn{padding:7px 9px}
+.map-eta-pill{
+  position:absolute;top:64px;right:16px;z-index:395;
+  display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;
+  background:rgba(18,19,22,.92);color:#fff;font-size:12px;font-weight:700;
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 10px 24px rgba(17,24,39,.20);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  pointer-events:none;
+}
+.map-eta-pill.hidden{display:none}
+.map-eta-dot{width:7px;height:7px;border-radius:50%;background:#22C55E;flex-shrink:0;box-shadow:0 0 0 3px rgba(34,197,94,.24)}
 
 .ws-overlay{
   position:absolute;top:16px;left:16px;z-index:400;width:min(355px,calc(100% - 32px));
@@ -758,16 +769,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .rnote{font-size:11px;color:var(--muted);margin:8px 0 0}
 .rstatus{font-size:12px;font-weight:600;color:var(--ink);margin:6px 0}
 .rstatus.err{color:var(--red)}
-.youdot{width:14px;height:14px;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 0 0 5px rgba(225,29,72,.24)}
+.youdot{width:14px;height:14px;border-radius:50%;background:#276EF1;border:3px solid #fff;box-shadow:0 0 0 6px rgba(39,110,241,.24)}
 .gmp-pin{
-  display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;
+  display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;
   font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;font-weight:800;color:#fff;
-  background:var(--black);border:2px solid #fff;box-shadow:0 6px 16px rgba(17,24,39,.28);
-  white-space:nowrap;cursor:pointer;
+  background:#121316;border:1.5px solid rgba(255,255,255,.92);box-shadow:0 8px 20px rgba(17,24,39,.24);
+  white-space:nowrap;cursor:pointer;letter-spacing:-.01em;
 }
-.gmp-pin.pickup{background:var(--blue)}
-.gmp-pin.dest{background:var(--black)}
-.gmp-pin.pick{background:var(--red);padding:5px 10px}
+.gmp-pin-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:currentColor}
+.gmp-pin.pickup{
+  background:#fff;color:#111827;border-color:rgba(17,24,39,.14);
+  box-shadow:0 8px 20px rgba(17,24,39,.16);
+}
+.gmp-pin.pickup .gmp-pin-dot{background:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.20)}
+.gmp-pin.dest{background:#121316;color:#fff}
+.gmp-pin.dest .gmp-pin-dot{border-radius:2px;background:#fff}
+.gmp-pin.pick{background:var(--red);color:#fff;padding:5px 11px;border-radius:999px}
+.gmp-pin.pick .gmp-pin-dot{background:#fff}
 .gmp-quota-banner{
   position:fixed;top:0;left:0;right:0;z-index:950;
   background:#FEF3C7;color:#92400E;border-bottom:1px solid #F59E0B;
@@ -828,6 +846,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   }
   .app-shell.mobile-show-map #wsMap{order:1;flex:1;min-height:180px;width:100%;height:auto}
   .app-shell.mobile-show-map .map-controls{top:10px;right:10px;z-index:410}
+  .app-shell.mobile-show-map .map-eta-pill{top:56px;right:10px;z-index:405}
   .app-shell.mobile-show-map .ws-overlay{
     order:2;position:relative;top:auto;bottom:auto;left:auto;right:auto;width:100%;
     flex-shrink:0;max-height:44dvh;padding:12px 14px;z-index:420;
@@ -1715,12 +1734,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
       <aside class="map-pane" aria-label="Interactive Ride Map">
         <div class="map-controls">
           <button type="button" class="active" id="wsModeMap">Map</button>
+          <button type="button" id="wsTrafficBtn" title="Toggle live Dhaka traffic">Traffic</button>
           <button type="button" id="wsLocateBtn" title="My Location" aria-label="My Location">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10z"/>
               <circle cx="12" cy="11" r="2.2"/>
             </svg>
           </button>
+        </div>
+
+        <div id="wsEtaPill" class="map-eta-pill hidden" aria-live="polite">
+          <span class="map-eta-dot" aria-hidden="true"></span>
+          <span id="wsEtaText" class="num"></span>
         </div>
 
         <div id="wsOverlay" class="ws-overlay hidden">
@@ -3822,10 +3847,20 @@ function clearOverlayBox(box) {
   box.length = 0;
 }
 
+function shortMapPlace(name, fallback) {
+  const s = String(name || "").split(",")[0].replace(/\s*\([^)]*\)/g, "").trim();
+  if (!s) return fallback;
+  return s.length > 18 ? s.slice(0, 17).trim() + "…" : s;
+}
+
 function makePinContent(label, variant = "dest") {
   const el = document.createElement("div");
   el.className = `gmp-pin ${variant}`;
-  el.textContent = label;
+  const dot = document.createElement("span");
+  dot.className = "gmp-pin-dot";
+  const txt = document.createElement("span");
+  txt.textContent = label;
+  el.append(dot, txt);
   return el;
 }
 
@@ -4012,16 +4047,19 @@ async function createGoogleMap(id, center = DHAKA_CENTER, zoom = 12, opts = {}) 
     zoom,
     mapId: "DEMO_MAP_ID",
     internalUsageAttributionIds: [ATTRIBUTION_ID],
+    clickableIcons: false,
+    gestureHandling: "greedy",
     mapTypeControl: false,
     streetViewControl: false,
     fullscreenControl: false,
+    rotateControl: false,
     ...opts
   });
 }
 
 /* Right-Pane Interactive Workspace Map & Floating Blur Card */
 let wsMap = null;
-let wsRouteLayers = [], wsYouMarker = null, wsLoadSeq = 0, wsCurrentBundle = null, wsCurrentWeather = null;
+let wsRouteLayers = [], wsYouMarker = null, wsTrafficLayer = null, wsTrafficOn = false, wsLoadSeq = 0, wsCurrentBundle = null, wsCurrentWeather = null;
 let wsMapInitPromise = null;
 
 async function ensureWsMap() {
@@ -4043,6 +4081,21 @@ $("wsModeMap").onclick = async () => {
   if (wsMap) {
     wsMap.setMapTypeId("roadmap");
     triggerMapResize(wsMap);
+  }
+};
+
+$("wsTrafficBtn").onclick = async () => {
+  const map = await ensureWsMap();
+  if (!map) return toast("Map unavailable.");
+  const libs = await loadGoogleMapsLibs();
+  wsTrafficOn = !wsTrafficOn;
+  $("wsTrafficBtn").classList.toggle("active", wsTrafficOn);
+  if (wsTrafficOn) {
+    if (!wsTrafficLayer) wsTrafficLayer = new libs.TrafficLayer();
+    wsTrafficLayer.setMap(map);
+    toast("Live traffic layer on.");
+  } else if (wsTrafficLayer) {
+    wsTrafficLayer.setMap(null);
   }
 };
 
@@ -4229,6 +4282,7 @@ async function syncWorkspaceSelection() {
   if (!map) return;
   const r = rawRides.find(x => x.id === selectedRideId) || allRides[0] || rawRides[0];
   clearOverlayBox(wsRouteLayers);
+  if ($("wsEtaPill")) $("wsEtaPill").classList.add("hidden");
   if (!r) { $("wsOverlay").classList.add("hidden"); return; }
 
   selectedRideId = r.id;
@@ -4250,17 +4304,26 @@ async function syncWorkspaceSelection() {
     wsCurrentBundle = b;
 
     const mainRoute = b.routes[0];
+    const lineHalo = new libs.Polyline({
+      path: mainRoute.coords,
+      strokeColor: "#FFFFFF",
+      strokeOpacity: 0.9,
+      strokeWeight: 9,
+      zIndex: 1,
+      map: wsMap
+    });
     const line = new libs.Polyline({
       path: mainRoute.coords,
-      strokeColor: "#2563EB",
-      strokeOpacity: 0.92,
+      strokeColor: "#121316",
+      strokeOpacity: 0.96,
       strokeWeight: 5,
+      zIndex: 2,
       map: wsMap
     });
     const mA = new libs.AdvancedMarkerElement({
       map: wsMap,
       position: b.a,
-      content: makePinContent("Pickup", "pickup"),
+      content: makePinContent(shortMapPlace(r.from, "Pickup"), "pickup"),
       title: "Pickup: " + r.from
     });
     attachMarkerInfo(libs, wsMap, mA, `<b>Pickup:</b> ${esc(r.from)}`);
@@ -4268,15 +4331,24 @@ async function syncWorkspaceSelection() {
     const mB = new libs.AdvancedMarkerElement({
       map: wsMap,
       position: b.b,
-      content: makePinContent("Destination", "dest"),
+      content: makePinContent(shortMapPlace(r.to, "Destination"), "dest"),
       title: "Destination: " + r.to
     });
     attachMarkerInfo(libs, wsMap, mB, `<b>Destination:</b> ${esc(r.to)}`);
 
-    wsRouteLayers.push(line, mA, mB);
+    wsRouteLayers.push(lineHalo, line, mA, mB);
     const bounds = new libs.LatLngBounds();
     mainRoute.coords.forEach(pt => bounds.extend(pt));
-    wsMap.fitBounds(bounds, 54);
+    const hasDesktopOverlay = window.innerWidth >= 1024 && !$("wsOverlay").classList.contains("hidden") && !wsOverlayCollapsedDesktop;
+    const fitPad = hasDesktopOverlay
+      ? { top: 84, right: 56, bottom: 56, left: window.innerWidth <= 1279 ? 56 : 390 }
+      : 54;
+    wsMap.fitBounds(bounds, fitPad);
+
+    if ($("wsEtaPill") && $("wsEtaText")) {
+      $("wsEtaText").textContent = `${fmtMin(mainRoute.duration)} · ${fmtKm(mainRoute.distance)}`;
+      $("wsEtaPill").classList.remove("hidden");
+    }
     renderWsOverlay(r);
 
     weatherAt(b.a, r.date, r.time).then(w => {
@@ -4299,24 +4371,34 @@ async function drawRoutes(map, layerBox, bundle, selIdx, onPick) {
       path: r.coords,
       strokeOpacity: 0,
       icons: [{
-        icon: { path: "M 0,-1 0,1", strokeOpacity: 0.85, strokeColor: "#6B7280", scale: 3 },
+        icon: { path: "M 0,-1 0,1", strokeOpacity: 0.78, strokeColor: "#6B7280", scale: 3 },
         offset: "0",
         repeat: "16px"
       }],
+      zIndex: 1,
       map
     });
     pl.addListener("click", () => onPick(r.i));
     layerBox.push(pl);
   });
   const sel = bundle.routes.find(r => r.i === selIdx);
-  const pl = new libs.Polyline({
+  const plHalo = new libs.Polyline({
     path: sel.coords,
-    strokeColor: "#2563EB",
-    strokeOpacity: 0.95,
-    strokeWeight: 6,
+    strokeColor: "#FFFFFF",
+    strokeOpacity: 0.9,
+    strokeWeight: 9,
+    zIndex: 2,
     map
   });
-  layerBox.push(pl);
+  const pl = new libs.Polyline({
+    path: sel.coords,
+    strokeColor: "#121316",
+    strokeOpacity: 0.96,
+    strokeWeight: 5,
+    zIndex: 3,
+    map
+  });
+  layerBox.push(plHalo, pl);
 
   const mA = new libs.AdvancedMarkerElement({ map, position: bundle.a, content: makePinContent("Pickup", "pickup"), title: "Pickup" });
   const mB = new libs.AdvancedMarkerElement({ map, position: bundle.b, content: makePinContent("Destination", "dest"), title: "Destination" });
@@ -4324,7 +4406,7 @@ async function drawRoutes(map, layerBox, bundle, selIdx, onPick) {
 
   const bounds = new libs.LatLngBounds();
   bundle.routes.flatMap(r => r.coords).forEach(pt => bounds.extend(pt));
-  map.fitBounds(bounds, 24);
+  map.fitBounds(bounds, 28);
 }
 
 function optionsHTML(bundle, selIdx, depart) {
