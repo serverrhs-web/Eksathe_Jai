@@ -1,0 +1,7 @@
+{
+  "name": "Eksathe Jai — AIUB Ride Share",
+  "description": "Find and share rides with students from AIUB, NSU, IUB, UIU and more.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "Ride": {
+      "title": "Ride",
+      "description": "A campus ride listing offered by a student.",
+      "type": "object",
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "university": { "type": "string" },
+        "driverGender": { "type": "string" },
+        "genderPreference": { "type": "string", "enum": ["all", "female", "male"] },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "seats": { "type": "number" },
+        "price": { "type": "number" },
+        "details": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "whatsappPhone": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverEmail": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["from", "to", "driverUid", "price", "seats", "status"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Campus ride-share community profile for a student.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "university": { "type": "string" },
+        "gender": { "type": "string" },
+        "phone": { "type": "string" },
+        "bio": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Accepted ride booking linking driver and rider.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "driverName": { "type": "string" },
+        "riderUid": { "type": "string" },
+        "riderName": { "type": "string" },
+        "riderEmail": { "type": "string" },
+        "riderPhone": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "driverUid", "riderUid", "status"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Private chat message between accepted ride participants.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "rideId": { "type": "string" },
+        "driverUid": { "type": "string" },
+        "riderUid": { "type": "string" },
+        "participants": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "participants", "senderUid", "text"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Post-trip rating and review left after a ride is closed.",
+      "type": "object",
+      "properties": {
+        "rideId": { "type": "string" },
+        "reviewerUid": { "type": "string" },
+        "revieweeUid": { "type": "string" },
+        "revieweeRole": { "type": "string", "enum": ["driver", "rider"] },
+        "rating": { "type": "number" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rideId", "reviewerUid", "revieweeUid", "rating", "comment"]
+    },
+    "FcmTokenRecord": {
+      "title": "FcmTokenRecord",
+      "description": "Registered FCM Web Push tokens per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "tokens": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "tokens"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app ride acceptance and chat notification alert.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["ride_accepted", "new_message"] },
+        "senderUid": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "rideId": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "senderUid", "recipientUid", "title", "body", "read"]
+    }
+  },
+  "firestore": {
+    "/rides/{rideId}": {
+      "schema": { "$ref": "#/entities/Ride" },
+      "description": "Student-offered rides and trip status."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student community profiles."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Accepted ride bookings."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Private chat messages between trip participants."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Completed-trip ratings and reviews."
+    },
+    "/fcmTokens/{userId}": {
+      "schema": { "$ref": "#/entities/FcmTokenRecord" },
+      "description": "FCM Web Push device tokens per user."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time ride and chat alerts."
+    }
+  }
+}
