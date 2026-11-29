@@ -1813,7 +1813,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, reload, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, addDoc, setDoc, query, orderBy, where, serverTimestamp, doc, getDoc, getDocFromServer, deleteDoc, updateDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, addDoc, setDoc, query, where, serverTimestamp, doc, getDoc, getDocFromServer, deleteDoc, updateDoc, onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const swReady = ("serviceWorker" in navigator)
   ? navigator.serviceWorker.register("/sw.js").catch(() => null)
@@ -2602,9 +2602,10 @@ function subscribeAll() {
   $("ridesList").innerHTML = '<div class="empty">Loading available rides…</div>';
 
   unsubs.push(onSnapshot(
-    query(collection(db, "rides"), orderBy("createdAt", "desc")),
+    query(collection(db, "rides"), where("status", "in", ["open", "closed"])),
     snap => {
-      rawRides = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      rawRides = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       allRides = rawRides.filter(r => r.status !== "closed");
       syncRideContactListeners();
       markClosedRidesChatsSeen();
@@ -2640,9 +2641,10 @@ function subscribeAll() {
   ));
 
   unsubs.push(onSnapshot(
-    query(collection(db, "reviews"), orderBy("createdAt", "desc")),
+    query(collection(db, "reviews"), where("rating", "in", [1, 2, 3, 4, 5])),
     snap => {
-      allReviews = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      allReviews = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
       applySearch();
       renderAcceptedRides();
       renderActivity();

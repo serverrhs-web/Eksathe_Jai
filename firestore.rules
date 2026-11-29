@@ -307,7 +307,7 @@ service cloud.firestore {
 
     match /publicProfiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && existing().uid is string;
+      allow list: if isSignedIn();
 
       allow create: if isVerified()
         && isValidId(userId)
@@ -387,7 +387,7 @@ service cloud.firestore {
 
     match /reviews/{reviewId} {
       allow get: if isSignedIn() && isValidLongId(reviewId);
-      allow list: if isSignedIn() && existing().rating is int;
+      allow list: if isSignedIn() && existing().rating in [1, 2, 3, 4, 5];
 
       allow create: if isVerified()
         && isValidLongId(reviewId)
