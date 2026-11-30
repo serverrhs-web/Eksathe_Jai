@@ -1,6 +1,6 @@
 // Service worker: offline PWA app shell caching (never caches /api/* responses).
-const CACHE = "eksathe-jai-v5";
-const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CACHE = "eksathe-jai-v6";
+const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/assets/aistudio/image_c0b4b0a0.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

@@ -506,6 +506,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   width:22px;height:22px;border-radius:7px;background:#F3F4F6;color:var(--black);
   display:grid;place-items:center;font-size:11px;flex-shrink:0;
 }
+img.rc-pin{display:block;padding:3px;object-fit:contain}
+.pin-ico{width:14px;height:14px;object-fit:contain;vertical-align:-2px;display:inline-block;flex-shrink:0}
+.btn-blue .pin-ico,.gmp-pin.pick .pin-ico{filter:brightness(0) invert(1)}
 .rc-line-dash{flex:.5;border-top:1.5px dashed #CBD5E1}
 .rc-dot-end{width:8px;height:8px;border-radius:50%;background:var(--red);flex-shrink:0}
 
@@ -1559,13 +1562,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
                   <div class="field">
                     <label for="from">Pickup location</label>
                     <select id="from" required></select>
-                    <button type="button" class="btn-ghost btn-sm btn-full" style="margin-top:6px" data-pick="from">📍 Pick on map</button>
+                    <button type="button" class="btn-ghost btn-sm btn-full" style="margin-top:6px" data-pick="from"><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Pick on map</button>
                     <input id="fromManual" class="hidden" placeholder="Enter pickup place" style="margin-top:6px">
                   </div>
                   <div class="field">
                     <label for="to">Destination</label>
                     <select id="to" required></select>
-                    <button type="button" class="btn-ghost btn-sm btn-full" style="margin-top:6px" data-pick="to">📍 Pick on map</button>
+                    <button type="button" class="btn-ghost btn-sm btn-full" style="margin-top:6px" data-pick="to"><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Pick on map</button>
                     <input id="toManual" class="hidden" placeholder="Enter destination" style="margin-top:6px">
                   </div>
                   <div class="field"><label for="date">Travel date</label><input id="date" type="date" required></div>
@@ -1578,7 +1581,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
                   <div class="field full">
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                       <button type="button" class="btn-ghost btn-sm" id="previewRouteBtn">🗺 Preview route</button>
-                      <button type="button" class="btn-ghost btn-sm" id="postLiveBtn">📍 Live location</button>
+                      <button type="button" class="btn-ghost btn-sm" id="postLiveBtn"><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Live location</button>
                     </div>
                     <div id="postRouteStatus" class="rstatus"></div>
                     <div id="pmap" class="hidden"></div>
@@ -1810,12 +1813,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
     <div id="rList" class="rlist"></div>
     <div id="rInfo" class="rinfo"></div>
     <div class="dhead">
-      <div><b>📍 Destination preview</b><br><small id="dName" style="color:var(--muted)"></small></div>
+      <div><b><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Destination preview</b><br><small id="dName" style="color:var(--muted)"></small></div>
       <a class="btn-ghost btn-sm" id="dEarth" target="_blank" rel="noopener noreferrer" href="#">Open in Google Maps</a>
     </div>
     <div id="dmap"></div>
     <div class="ractions">
-      <button class="btn-blue" id="rLocate" type="button">📍 My location &amp; time to pickup</button>
+      <button class="btn-blue" id="rLocate" type="button"><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> My location &amp; time to pickup</button>
       <a class="btn-ghost" id="rGmaps" target="_blank" rel="noopener noreferrer" href="#">Open in Google Maps</a>
     </div>
     <p class="rnote">Routes &amp; Weather powered by Google Maps Platform.</p>
@@ -2935,7 +2938,7 @@ function findRideCard(r, own = false) {
     <div class="rc-track" aria-hidden="true">
       <span class="rc-dot-start"></span>
       <span class="rc-line-solid"></span>
-      <span class="rc-pin">📍</span>
+      <img class="rc-pin" src="/assets/aistudio/image_c0b4b0a0.png" alt="">
       <span class="rc-line-dash"></span>
       <span class="rc-dot-end"></span>
     </div>
@@ -3167,7 +3170,7 @@ function renderRecords() {
           <span class="rc-status ${r.status === "closed" ? "closed" : "open"}">${r.status === "closed" ? "Completed" : "Live · Open"}</span>
         </div>
         <div class="rc-track" aria-hidden="true">
-          <span class="rc-dot-start"></span><span class="rc-line-solid"></span><span class="rc-pin">📍</span><span class="rc-line-dash"></span><span class="rc-dot-end"></span>
+          <span class="rc-dot-start"></span><span class="rc-line-solid"></span><img class="rc-pin" src="/assets/aistudio/image_c0b4b0a0.png" alt=""><span class="rc-line-dash"></span><span class="rc-dot-end"></span>
         </div>
         <div class="rc-places">
           <div class="rc-place"><b>${esc(r.from)}</b><small class="num">${esc(formatDateTime(r.date, r.time))} · ${r.seats} seats</small></div>
@@ -4598,7 +4601,7 @@ function reverseGeocode(lat, lng) {
 async function pickOnMap(which) {
   const label = which === "from" ? "pickup" : "destination";
   openX(`Pick ${label} on map`, "Tap the map or drag the pin.",
-    `<div id="pkMap"></div><div id="pkStatus" class="rstatus">Tap the map to choose a place.</div><div class="ractions"><button class="btn-ghost" id="pkLive" type="button">📍 Use live location</button><button class="btn-blue" id="pkOk" type="button" disabled>Use this location</button></div>`
+    `<div id="pkMap"></div><div id="pkStatus" class="rstatus">Tap the map to choose a place.</div><div class="ractions"><button class="btn-ghost" id="pkLive" type="button"><img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Use live location</button><button class="btn-blue" id="pkOk" type="button" disabled>Use this location</button></div>`
   );
   const cur = val(which, which + "Manual"), c0 = cur && lsGet("geo_v4:" + cur);
   const startCenter = c0 ? { lat: c0.lat, lng: c0.lng } : DHAKA_CENTER;
@@ -4624,7 +4627,7 @@ async function pickOnMap(which) {
         map: m,
         position: pos,
         gmpDraggable: true,
-        content: makePinContent("📍 Pin", "pick"),
+        content: makePinContent("Pin", "pick"),
         title: "Drag to adjust"
       });
       pin.addListener("dragend", () => {
@@ -4642,7 +4645,7 @@ async function pickOnMap(which) {
     const nm = await reverseGeocode(lat, lng);
     if (my !== seq || !$("pkStatus")) return;
     picked.name = nm || `Pinned location (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-    $("pkStatus").textContent = "📍 " + picked.name; $("pkOk").disabled = false;
+    $("pkStatus").innerHTML = `<img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> ${esc(picked.name)}`; $("pkOk").disabled = false;
   };
   m.addListener("click", e => {
     if (e.latLng) setPin(e.latLng.lat(), e.latLng.lng());
@@ -4694,7 +4697,7 @@ $("postLiveBtn").onclick = async () => {
   if (!navigator.geolocation) return toast("Location not supported.");
   if (pWatch != null) {
     navigator.geolocation.clearWatch(pWatch); pWatch = null;
-    clearOverlayItem(pYou); pYou = null; btn.textContent = "📍 Live location"; return;
+    clearOverlayItem(pYou); pYou = null; btn.innerHTML = '<img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Live location'; return;
   }
   $("pmap").classList.remove("hidden");
   if (!pMap) pMap = await createGoogleMap("pmap", DHAKA_CENTER, 12).catch(() => null);
@@ -4707,7 +4710,7 @@ $("postLiveBtn").onclick = async () => {
     if (!pYou) pYou = new libs.AdvancedMarkerElement({ map: pMap, position: ll, content: makeYouDotContent(), title: "You (live)" });
     else pYou.position = ll;
     if (first && !pBundle) { first = false; pMap.setCenter(ll); pMap.setZoom(16); }
-  }, err => { toast(err.code === 1 ? "Location permission denied." : "Couldn't get location."); navigator.geolocation.clearWatch(pWatch); pWatch = null; btn.textContent = "📍 Live location"; }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+  }, err => { toast(err.code === 1 ? "Location permission denied." : "Couldn't get location."); navigator.geolocation.clearWatch(pWatch); pWatch = null; btn.innerHTML = '<img class="pin-ico" src="/assets/aistudio/image_c0b4b0a0.png" alt=""> Live location'; }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
   btn.textContent = "⏹ Stop live location";
 };
 </script>
