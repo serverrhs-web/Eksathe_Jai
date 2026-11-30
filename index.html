@@ -789,6 +789,18 @@ img.rc-pin{display:block;padding:3px;object-fit:contain}
 .gmp-pin.dest .gmp-pin-dot{border-radius:2px;background:#fff}
 .gmp-pin.pick{background:var(--red);color:#fff;padding:5px 11px;border-radius:999px}
 .gmp-pin.pick .gmp-pin-dot{background:#fff}
+.gmp-pin.live-offer{background:#065F46;color:#fff;border-color:#fff;border-radius:999px;box-shadow:0 8px 22px rgba(6,95,70,.34)}
+.gmp-pin.live-offer .gmp-pin-dot{background:#4ADE80;box-shadow:0 0 0 4px rgba(74,222,128,.28)}
+.gmp-pin.live-accept{background:#1D4ED8;color:#fff;border-color:#fff;border-radius:999px;box-shadow:0 8px 22px rgba(29,78,216,.34)}
+.gmp-pin.live-accept .gmp-pin-dot{background:#93C5FD;box-shadow:0 0 0 4px rgba(147,197,253,.28)}
+.live-bar{
+  background:var(--surface-soft);border:1px solid var(--line);border-radius:11px;
+  padding:9px 11px;display:grid;gap:7px;font-size:11px;
+}
+.live-bar-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.live-pill{display:inline-flex;align-items:center;gap:5px;font-weight:700;color:var(--ink)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:#9CA3AF;flex-shrink:0}
+.live-dot.on{background:#16A34A;box-shadow:0 0 0 3px rgba(22,163,74,.22)}
 .gmp-quota-banner{
   position:fixed;top:0;left:0;right:0;z-index:950;
   background:#FEF3C7;color:#92400E;border-bottom:1px solid #F59E0B;
@@ -2010,6 +2022,14 @@ let wsAnonymous = false;
 let wsOverlayCollapsedMobile = true;
 let wsOverlayCollapsedDesktop = false;
 let unsubs = [];
+let liveTrackingBookingIds = new Set();
+let manuallyStoppedLiveIds = new Set();
+let liveGeoWatchId = null;
+let lastLiveSentAt = 0;
+let myLiveCoords = null;
+const deletingExpiredRideIds = new Set();
+let wsLiveMarkers = [];
+let rLiveMarkers = [];
 
 function getSeenChatMsgIds() {
   if (!currentUser) return new Set();
@@ -2604,23 +2624,282 @@ function syncRideContactListeners() {
   }
 }
 
+function getRideDepartureMs(r) {
+  if (!r || !r.date) return NaN;
+  const parts = String(r.date).split("-").map(Number);
+  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return NaN;
+  const [y, m, d] = parts;
+  let hh = 23, mm = 59;
+  if (r.time) {
+    const tp = String(r.time).split(":").map(Number);
+    if (tp.length >= 2 && Number.isFinite(tp[0]) && Number.isFinite(tp[1])) {
+      hh = tp[0];
+      mm = tp[1];
+    }
+  }
+  return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
+}
+
+function isRideOfferExpired(r, now = Date.now()) {
+  if (!r || r.status === "closed") return false;
+  const depMs = getRideDepartureMs(r);
+  return Number.isFinite(depMs) && now >= depMs;
+}
+
+function hasActiveBookingForRide(rideId) {
+  return allBookings.some(
+    b => b.rideId === rideId && (b.status === "accepted" || b.status === "pending")
+  );
+}
+
+function refreshVisibleRidesState() {
+  allRides = rawRides.filter(r => r.status !== "closed" && !isRideOfferExpired(r));
+  updateHomeSummary();
+  applySearch();
+  renderRecords();
+}
+
+async function cleanupExpiredRideOffers() {
+  if (!currentUser || !currentUser.emailVerified || !db) return;
+  const now = Date.now();
+  const expiredMine = rawRides.filter(r =>
+    r.driverUid === currentUser.uid &&
+    r.status === "open" &&
+    isRideOfferExpired(r, now) &&
+    !hasActiveBookingForRide(r.id) &&
+    !deletingExpiredRideIds.has(r.id)
+  );
+  if (!expiredMine.length) return;
+  for (const r of expiredMine) {
+    deletingExpiredRideIds.add(r.id);
+    try {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "rides", r.id));
+      batch.delete(doc(db, "rideContacts", r.id));
+      await batch.commit();
+      if (selectedRideId === r.id) selectedRideId = null;
+    } catch (err) {
+      console.warn("Expired ride cleanup note:", err?.message || err);
+    } finally {
+      deletingExpiredRideIds.delete(r.id);
+    }
+  }
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = d => (d * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function fmtLocAge(ts) {
+  if (!ts) return "";
+  const ms = typeof ts.toMillis === "function" ? ts.toMillis() : (ts.seconds ? ts.seconds * 1000 : Number(ts));
+  if (!Number.isFinite(ms)) return "";
+  const sec = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (sec < 10) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  return `${Math.round(min / 60)}h ago`;
+}
+
+function getLiveBookingState(b) {
+  if (!b) return null;
+  const driverLive = Boolean(b.driverSharing && Number.isFinite(b.driverLat) && Number.isFinite(b.driverLng));
+  const riderLive = Boolean(b.riderSharing && Number.isFinite(b.riderLat) && Number.isFinite(b.riderLng));
+  const distKm = driverLive && riderLive ? haversineKm(b.driverLat, b.driverLng, b.riderLat, b.riderLng) : null;
+  return {
+    driverLive,
+    driverLat: b.driverLat,
+    driverLng: b.driverLng,
+    driverAge: fmtLocAge(b.driverLocUpdatedAt),
+    riderLive,
+    riderLat: b.riderLat,
+    riderLng: b.riderLng,
+    riderAge: fmtLocAge(b.riderLocUpdatedAt),
+    distKm
+  };
+}
+
+async function pushLiveCoordsToBookings(coords, force = false) {
+  if (!currentUser || !currentUser.emailVerified || !db || !coords) return;
+  const now = Date.now();
+  if (!force && now - lastLiveSentAt < 4000) return;
+  lastLiveSentAt = now;
+  const activeTargets = allBookings.filter(b => {
+    if (b.status !== "accepted" || !liveTrackingBookingIds.has(b.id)) return false;
+    const ride = rawRides.find(r => r.id === b.rideId);
+    return Boolean(ride && ride.status === "open");
+  });
+  for (const b of activeTargets) {
+    const isDriver = b.driverUid === currentUser.uid;
+    const isRider = b.riderUid === currentUser.uid;
+    if (!isDriver && !isRider) continue;
+    const payload = isDriver
+      ? { driverLat: coords.lat, driverLng: coords.lng, driverSharing: true, driverLocUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() }
+      : { riderLat: coords.lat, riderLng: coords.lng, riderSharing: true, riderLocUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    updateDoc(doc(db, "bookings", b.id), payload).catch(() => {});
+  }
+}
+
+function syncLiveGeoSharing() {
+  if (!currentUser || !currentUser.emailVerified) {
+    if (liveGeoWatchId != null) {
+      navigator.geolocation?.clearWatch(liveGeoWatchId);
+      liveGeoWatchId = null;
+    }
+    return;
+  }
+  const activeAccepted = allBookings.filter(b => {
+    if (b.status !== "accepted") return false;
+    if (b.driverUid !== currentUser.uid && b.riderUid !== currentUser.uid) return false;
+    const ride = rawRides.find(r => r.id === b.rideId);
+    return Boolean(ride && ride.status === "open");
+  });
+  const activeSet = new Set(activeAccepted.map(b => b.id));
+  for (const bid of [...liveTrackingBookingIds]) {
+    if (!activeSet.has(bid)) liveTrackingBookingIds.delete(bid);
+  }
+
+  // If permission was already granted or the user had sharing enabled on the booking doc, resume automatically
+  if (navigator.permissions?.query) {
+    navigator.permissions.query({ name: "geolocation" }).then(res => {
+      if (res.state === "granted") {
+        let added = false;
+        activeAccepted.forEach(b => {
+          if (!manuallyStoppedLiveIds.has(b.id) && !liveTrackingBookingIds.has(b.id)) {
+            liveTrackingBookingIds.add(b.id);
+            added = true;
+          }
+        });
+        if (added) {
+          ensureLiveGeoWatcher();
+          renderAcceptedRides();
+        }
+      }
+    }).catch(() => {});
+  }
+
+  if (liveTrackingBookingIds.size > 0) ensureLiveGeoWatcher();
+  else if (liveGeoWatchId != null) {
+    navigator.geolocation?.clearWatch(liveGeoWatchId);
+    liveGeoWatchId = null;
+  }
+}
+
+function ensureLiveGeoWatcher() {
+  if (liveGeoWatchId != null || !navigator.geolocation || liveTrackingBookingIds.size === 0) return;
+  liveGeoWatchId = navigator.geolocation.watchPosition(
+    pos => {
+      myLiveCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      pushLiveCoordsToBookings(myLiveCoords, false);
+    },
+    err => {
+      if (err?.code === 1) {
+        toast("Location permission denied for live tracking.");
+        liveTrackingBookingIds.clear();
+        if (liveGeoWatchId != null) {
+          navigator.geolocation.clearWatch(liveGeoWatchId);
+          liveGeoWatchId = null;
+        }
+        renderAcceptedRides();
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+  );
+  if (myLiveCoords) pushLiveCoordsToBookings(myLiveCoords, true);
+}
+
+function startLiveTrackingForBooking(bid, silent = false) {
+  if (!currentUser || !currentUser.emailVerified) {
+    if (!silent) toast("Verify your email first to share live location.");
+    return;
+  }
+  if (!navigator.geolocation) {
+    if (!silent) toast("Geolocation is not supported on this device.");
+    return;
+  }
+  manuallyStoppedLiveIds.delete(bid);
+  liveTrackingBookingIds.add(bid);
+  ensureLiveGeoWatcher();
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      myLiveCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      pushLiveCoordsToBookings(myLiveCoords, true);
+    },
+    () => {},
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+  );
+  if (!silent) toast("Live location sharing started with your ride partner.");
+  renderAcceptedRides();
+  const b = allBookings.find(x => x.id === bid);
+  if (b && selectedRideId === b.rideId) {
+    const r = rawRides.find(x => x.id === b.rideId);
+    if (r) renderWsOverlay(r);
+  }
+}
+
+async function stopLiveTrackingForBooking(bid, silent = false) {
+  manuallyStoppedLiveIds.add(bid);
+  liveTrackingBookingIds.delete(bid);
+  if (liveTrackingBookingIds.size === 0 && liveGeoWatchId != null) {
+    navigator.geolocation?.clearWatch(liveGeoWatchId);
+    liveGeoWatchId = null;
+  }
+  const b = allBookings.find(x => x.id === bid);
+  const ride = b ? rawRides.find(r => r.id === b.rideId) : null;
+  if (b && ride && ride.status === "open" && currentUser && b.status === "accepted") {
+    const isDriver = b.driverUid === currentUser.uid;
+    const isRider = b.riderUid === currentUser.uid;
+    if (isDriver || isRider) {
+      const payload = isDriver
+        ? { driverSharing: false, driverLocUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() }
+        : { riderSharing: false, riderLocUpdatedAt: serverTimestamp(), updatedAt: serverTimestamp() };
+      updateDoc(doc(db, "bookings", b.id), payload).catch(() => {});
+    }
+  }
+  if (!silent) toast("Live location sharing paused.");
+  renderAcceptedRides();
+  if (b && selectedRideId === b.rideId && ride) renderWsOverlay(ride);
+}
+
 function mergeBookings() {
   const byId = new Map();
   riderBookings.forEach(b => byId.set(b.id, b));
   driverBookings.forEach(b => byId.set(b.id, b));
   allBookings = [...byId.values()];
   syncRideContactListeners();
+  syncLiveGeoSharing();
+  cleanupExpiredRideOffers();
+  refreshVisibleRidesState();
   updateChatBadge();
-  applySearch();
   renderAcceptedRides();
   renderActivity();
   if (activePage === "profile") renderProfilePage();
+  syncWsLivePartnerMarkers();
+  syncRouteModalLiveMarkers();
+  if (selectedRideId) {
+    const selRide = rawRides.find(x => x.id === selectedRideId);
+    if (selRide && !$("wsOverlay").classList.contains("hidden")) renderWsOverlay(selRide);
+  }
 }
 
 function clearSubscriptions() {
   unsubs.forEach(fn => { try { fn(); } catch {} });
   unsubs = [];
   clearRideContactListeners();
+  liveTrackingBookingIds.clear();
+  manuallyStoppedLiveIds.clear();
+  if (liveGeoWatchId != null) {
+    navigator.geolocation?.clearWatch(liveGeoWatchId);
+    liveGeoWatchId = null;
+  }
+  clearOverlayBox(wsLiveMarkers);
+  clearOverlayBox(rLiveMarkers);
 }
 
 function subscribeAll() {
@@ -2634,14 +2913,13 @@ function subscribeAll() {
     snap => {
       rawRides = snap.docs.map(d => ({ id: d.id, ...d.data() }))
         .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
-      allRides = rawRides.filter(r => r.status !== "closed");
+      cleanupExpiredRideOffers();
       syncRideContactListeners();
+      syncLiveGeoSharing();
       markClosedRidesChatsSeen();
-      updateHomeSummary();
-      applySearch();
+      refreshVisibleRidesState();
       renderAcceptedRides();
       renderActivity();
-      renderRecords();
       renderNotifications();
       if (activePage === "profile") renderProfilePage();
       syncWorkspaceSelection();
@@ -2785,6 +3063,14 @@ if (configured) {
   showAuth();
   $("authErr").textContent = "Firebase configuration is unavailable.";
 }
+
+setInterval(() => {
+  if (!currentUser) return;
+  cleanupExpiredRideOffers();
+  if (allRides.some(r => isRideOfferExpired(r))) {
+    refreshVisibleRidesState();
+  }
+}, 15000);
 
 /* Formatting & Stats Helpers */
 function formatDateTime(dateStr, timeStr) {
@@ -3040,6 +3326,11 @@ function renderAcceptedRides() {
     if (chatOpen && activePage === "accepted") markBookingChatSeen(b.id);
     const unreadMsgs = !isEnded ? getUnreadMessagesForBooking(b.id) : 0;
     const existingReview = allReviews.find(rv => rv.rideId === ride.id && rv.reviewerUid === currentUser.uid && rv.revieweeUid === partnerUid);
+    const live = !isEnded ? getLiveBookingState(b) : null;
+    const iAmSharing = !isEnded && liveTrackingBookingIds.has(b.id);
+    const partnerIsLive = live ? (isOfferPartner && !isSelfTest ? live.riderLive : live.driverLive) : false;
+    const partnerAge = live ? (isOfferPartner && !isSelfTest ? live.riderAge : live.driverAge) : "";
+    const myLocIsLive = live ? (isOfferPartner ? live.driverLive : live.riderLive) : false;
 
     items.push(`<article class="ride ${selectedRideId === ride.id ? "selected" : ""}" data-select-ride="${esc(ride.id)}">
       <div class="rc-head">
@@ -3065,6 +3356,20 @@ function renderAcceptedRides() {
           ? `<button type="button" class="btn-blue btn-sm" data-toggle-chat="${esc(b.id)}">💬 ${chatOpen ? "Hide Chat & Contact" : (unreadMsgs > 0 ? `Open Chat & Contact (${unreadMsgs} new)` : "Open Chat & Contact")}</button>`
           : `<span style="font-size:11px;color:var(--muted);font-weight:700">Chat closed</span>`}
       </div>
+
+      ${!isEnded ? `
+        <div class="live-bar">
+          <div class="live-bar-row">
+            <span class="live-pill"><span class="live-dot ${partnerIsLive ? "on" : ""}"></span>${esc(partnerStats.name)}: ${partnerIsLive ? `Live (${partnerAge || "now"})` : "Not sharing yet"}</span>
+            <span class="live-pill"><span class="live-dot ${iAmSharing || myLocIsLive ? "on" : ""}"></span>You: ${iAmSharing ? "Sharing" : (myLocIsLive ? "Shared" : "Off")}</span>
+          </div>
+          ${live?.distKm != null ? `<div class="num" style="color:var(--green-dark);font-weight:700">Distance between you &amp; partner: ${live.distKm.toFixed(2)} km</div>` : ""}
+          <div class="action-group">
+            <button type="button" class="${iAmSharing ? "btn-green" : "btn-ghost"} btn-sm" data-toggle-live="${esc(b.id)}">${iAmSharing ? "🟢 Live Sharing On (Stop)" : "📡 Share Live Location"}</button>
+            <button type="button" class="btn-ghost btn-sm" data-focus-live-map="${esc(ride.id)}">🗺 Live Map</button>
+          </div>
+        </div>
+      ` : ""}
 
       ${chatOpen ? `
         <div class="chat-box">
@@ -3158,13 +3463,14 @@ function renderAcceptedRides() {
 
 /* LIVE RIDES (Strictly Anonymous — NO name, email, phone, or personal info) */
 function renderRecords() {
-  const open = rawRides.filter(r => r.status !== "closed").length;
+  const visibleRecords = rawRides.filter(r => r.status === "closed" || !isRideOfferExpired(r));
+  const open = visibleRecords.filter(r => r.status !== "closed").length;
   $("stOpen").textContent = open;
-  $("stDone").textContent = rawRides.length - open;
-  $("stAll").textContent = rawRides.length;
+  $("stDone").textContent = visibleRecords.length - open;
+  $("stAll").textContent = visibleRecords.length;
 
-  $("recordsList").innerHTML = rawRides.length
-    ? rawRides.map(r => `<article class="ride ${selectedRideId === r.id ? "selected" : ""}" data-select-ride="${esc(r.id)}">
+  $("recordsList").innerHTML = visibleRecords.length
+    ? visibleRecords.map(r => `<article class="ride ${selectedRideId === r.id ? "selected" : ""}" data-select-ride="${esc(r.id)}">
         <div class="rc-head">
           <div class="rc-id"><span class="rc-ico">🛰</span><b>#${esc(String(r.id).slice(0, 6).toUpperCase())} · ${esc(genderPreferenceLabel(r))}</b></div>
           <span class="rc-status ${r.status === "closed" ? "closed" : "open"}">${r.status === "closed" ? "Completed" : "Live · Open"}</span>
@@ -3514,7 +3820,9 @@ document.addEventListener("click", async e => {
         }
         openChatBookingIds.add(bookingId);
         selectedRideId = ride.id;
-        toast("Ride accepted! Opening chat box with contact details.");
+        wsTab = "tracking";
+        startLiveTrackingForBooking(bookingId, true);
+        toast("Ride accepted! Live tracking & chat are active.");
         showPage("accepted");
       } catch (err) {
         acceptRideBtn.disabled = false;
@@ -3554,6 +3862,34 @@ document.addEventListener("click", async e => {
     return;
   }
 
+  const toggleLiveBtn = e.target.closest("[data-toggle-live]");
+  if (toggleLiveBtn && currentUser) {
+    e.stopPropagation();
+    const bid = toggleLiveBtn.dataset.toggleLive;
+    if (liveTrackingBookingIds.has(bid)) await stopLiveTrackingForBooking(bid, false);
+    else startLiveTrackingForBooking(bid, false);
+    return;
+  }
+
+  const focusLiveMapBtn = e.target.closest("[data-focus-live-map]");
+  if (focusLiveMapBtn) {
+    e.stopPropagation();
+    selectedRideId = focusLiveMapBtn.dataset.focusLiveMap;
+    wsTab = "tracking";
+    const r = rawRides.find(x => x.id === selectedRideId);
+    if (r) renderWsOverlay(r);
+    if (window.innerWidth <= 1023) {
+      document.body.classList.add("mobile-map-open");
+      $("appShell")?.classList.add("mobile-show-map");
+      if ($("mobileMapToggle")) $("mobileMapToggle").textContent = "List";
+      if (window.innerWidth <= 1023) wsOverlayCollapsedMobile = false;
+      applyWsOverlayCollapseState();
+    }
+    await syncWorkspaceSelection();
+    await focusWsLivePartners();
+    return;
+  }
+
   const toggleChatBtn = e.target.closest("[data-toggle-chat]");
   if (toggleChatBtn) {
     e.stopPropagation();
@@ -3580,6 +3916,7 @@ document.addEventListener("click", async e => {
       confirmLabel: "Cancel Ride",
       onConfirm: async () => {
         try {
+          await stopLiveTrackingForBooking(bid, true);
           await deleteDoc(doc(db, "bookings", bid));
           toast("Ride cancelled.");
         } catch (err) {
@@ -3605,10 +3942,11 @@ document.addEventListener("click", async e => {
           await updateDoc(doc(db, "rides", rid), {
             status: "closed", closedAt: serverTimestamp(), closedBy: currentUser.uid
           });
-          allBookings.filter(b => b.rideId === rid).forEach(b => {
+          for (const b of allBookings.filter(b => b.rideId === rid)) {
+            await stopLiveTrackingForBooking(b.id, true);
             openChatBookingIds.delete(b.id);
             markBookingChatSeen(b.id);
-          });
+          }
           if (acceptedFilter === "active") {
             acceptedFilter = "all";
             document.querySelectorAll("#acceptedTabs button").forEach(b => b.classList.toggle("active", b.dataset.accfilter === "all"));
@@ -3724,6 +4062,10 @@ $("rideForm").onsubmit = async e => {
   const contactPhone = $("contactPhone").value.trim();
   const whatsappPhone = $("whatsappPhone").value.trim();
   if (!contactPhone) return toast("Please add a contact phone number.");
+  const depMs = getRideDepartureMs({ date: $("date").value, time: $("time").value });
+  if (Number.isFinite(depMs) && depMs <= Date.now()) {
+    return toast("Please choose an upcoming departure date and time.");
+  }
   try {
     const rideRef = doc(collection(db, "rides"));
     const routeFields = await routeFieldsForPublish(from, to);
@@ -4237,7 +4579,30 @@ function renderWsOverlay(r) {
     const dur = route ? fmtMin(route.duration) : (r.durationMin ? `${r.durationMin} min` : "—");
     const via = route?.via?.length ? route.via.join(", ") : (r.routeVia || "Standard Dhaka corridor");
     const wxText = wsCurrentWeather ? `${wsCurrentWeather.temp}°C · ${wsCurrentWeather.text} (${wsCurrentWeather.rain}% rain)` : "Checking forecast…";
+    let liveTrackHtml = "";
+    if (!wsAnonymous && isAccepted && !isEnded) {
+      const live = getLiveBookingState(myBooking);
+      const offerName = shortMapPlace(r.driverName || "Offer Partner", "Offer Partner");
+      const acceptName = shortMapPlace(myBooking.riderName || "Accept Partner", "Accept Partner");
+      const iAmSharing = liveTrackingBookingIds.has(myBooking.id);
+      liveTrackHtml = `
+        <div class="live-bar" style="margin-bottom:10px">
+          <div class="live-bar-row">
+            <span class="live-pill"><span class="live-dot ${live.driverLive ? "on" : ""}"></span>Offer (${esc(offerName)}): ${live.driverLive ? `Live (${live.driverAge || "now"})` : "Waiting"}</span>
+          </div>
+          <div class="live-bar-row">
+            <span class="live-pill"><span class="live-dot ${live.riderLive ? "on" : ""}"></span>Accept (${esc(acceptName)}): ${live.riderLive ? `Live (${live.riderAge || "now"})` : "Waiting"}</span>
+          </div>
+          ${live.distKm != null ? `<div class="num" style="color:var(--green-dark);font-weight:700">Partners ${live.distKm.toFixed(2)} km apart</div>` : ""}
+          <div class="action-group">
+            <button type="button" class="${iAmSharing ? "btn-green" : "btn-blue"} btn-sm" data-toggle-live="${esc(myBooking.id)}">${iAmSharing ? "🟢 Sharing On (Stop)" : "📡 Share My Location"}</button>
+            ${(live.driverLive || live.riderLive) ? `<button type="button" class="btn-ghost btn-sm" id="wsFocusLiveBtn">🎯 Center</button>` : ""}
+          </div>
+        </div>
+      `;
+    }
     $("wsOvBody").innerHTML = `
+      ${liveTrackHtml}
       <div class="v-timeline">
         <div class="v-step">
           <span class="v-dot green"></span>
@@ -4253,6 +4618,7 @@ function renderWsOverlay(r) {
         </div>
       </div>
     `;
+    $("wsFocusLiveBtn")?.addEventListener("click", () => focusWsLivePartners());
   } else if (isAccepted && !isEnded) {
     const offerStats = getUserStats(r.driverUid);
     const acceptStats = getUserStats(myBooking.riderUid);
@@ -4279,12 +4645,81 @@ function renderWsOverlay(r) {
   }
 }
 
+async function syncWsLivePartnerMarkers() {
+  clearOverlayBox(wsLiveMarkers);
+  if (!wsMap || !currentUser || wsAnonymous) return;
+  const r = rawRides.find(x => x.id === selectedRideId);
+  if (!r || r.status === "closed") return;
+  const myBooking = allBookings.find(
+    b => b.rideId === r.id && b.status === "accepted" && (b.riderUid === currentUser.uid || b.driverUid === currentUser.uid)
+  );
+  if (!myBooking) return;
+  const live = getLiveBookingState(myBooking);
+  if (!live || (!live.driverLive && !live.riderLive)) return;
+  const libs = await loadGoogleMapsLibs().catch(() => null);
+  if (!libs || !wsMap) return;
+
+  if (live.driverLive) {
+    const offerName = shortMapPlace(r.driverName || "Offer", "Offer");
+    const mOffer = new libs.AdvancedMarkerElement({
+      map: wsMap,
+      position: { lat: live.driverLat, lng: live.driverLng },
+      content: makePinContent(`Offer · ${offerName}`, "live-offer"),
+      title: `Offer Partner: ${r.driverName || "Student"}`
+    });
+    attachMarkerInfo(libs, wsMap, mOffer, `<b>Offer Partner:</b> ${esc(r.driverName || "Student")}<br><small>Updated ${esc(live.driverAge || "just now")}</small>`);
+    wsLiveMarkers.push(mOffer);
+  }
+  if (live.riderLive) {
+    const acceptName = shortMapPlace(myBooking.riderName || "Partner", "Partner");
+    const mAccept = new libs.AdvancedMarkerElement({
+      map: wsMap,
+      position: { lat: live.riderLat, lng: live.riderLng },
+      content: makePinContent(`Accept · ${acceptName}`, "live-accept"),
+      title: `Accept Partner: ${myBooking.riderName || "Student"}`
+    });
+    attachMarkerInfo(libs, wsMap, mAccept, `<b>Accept Partner:</b> ${esc(myBooking.riderName || "Student")}<br><small>Updated ${esc(live.riderAge || "just now")}</small>`);
+    wsLiveMarkers.push(mAccept);
+  }
+  if ($("wsEtaPill") && $("wsEtaText") && wsCurrentBundle?.routes?.[0]) {
+    const mr = wsCurrentBundle.routes[0];
+    const partnerTxt = live.distKm != null ? ` · Partners ${live.distKm.toFixed(1)} km apart` : "";
+    $("wsEtaText").textContent = `${fmtMin(mr.duration)} · ${fmtKm(mr.distance)}${partnerTxt}`;
+    $("wsEtaPill").classList.remove("hidden");
+  }
+}
+
+async function focusWsLivePartners() {
+  const map = await ensureWsMap();
+  if (!map || !currentUser) return;
+  const r = rawRides.find(x => x.id === selectedRideId);
+  if (!r) return;
+  const b = allBookings.find(
+    x => x.rideId === r.id && x.status === "accepted" && (x.riderUid === currentUser.uid || x.driverUid === currentUser.uid)
+  );
+  const live = getLiveBookingState(b);
+  if (!live || (!live.driverLive && !live.riderLive)) return;
+  const libs = await loadGoogleMapsLibs().catch(() => null);
+  if (!libs) return;
+  if (live.driverLive && live.riderLive) {
+    const bounds = new libs.LatLngBounds();
+    bounds.extend({ lat: live.driverLat, lng: live.driverLng });
+    bounds.extend({ lat: live.riderLat, lng: live.riderLng });
+    map.fitBounds(bounds, 72);
+  } else {
+    const pt = live.driverLive ? { lat: live.driverLat, lng: live.driverLng } : { lat: live.riderLat, lng: live.riderLng };
+    map.setCenter(pt);
+    map.setZoom(15);
+  }
+}
+
 async function syncWorkspaceSelection() {
   if (!isMapViewportVisible()) return;
   const map = await ensureWsMap();
   if (!map) return;
   const r = rawRides.find(x => x.id === selectedRideId) || allRides[0] || rawRides[0];
   clearOverlayBox(wsRouteLayers);
+  clearOverlayBox(wsLiveMarkers);
   if ($("wsEtaPill")) $("wsEtaPill").classList.add("hidden");
   if (!r) { $("wsOverlay").classList.add("hidden"); return; }
 
@@ -4352,6 +4787,7 @@ async function syncWorkspaceSelection() {
       $("wsEtaText").textContent = `${fmtMin(mainRoute.duration)} · ${fmtKm(mainRoute.distance)}`;
       $("wsEtaPill").classList.remove("hidden");
     }
+    await syncWsLivePartnerMarkers();
     renderWsOverlay(r);
 
     weatherAt(b.a, r.date, r.time).then(w => {
@@ -4424,11 +4860,42 @@ function optionsHTML(bundle, selIdx, depart) {
 
 let dMap = null, rMap = null, rLayers = [], dLayers = [], rBundle = null, rSel = 0, rRide = null, rYou = null, rWatch = null, rYouLine = null;
 const departOf = r => r && r.date && r.time ? new Date(`${r.date}T${r.time}`) : null;
+async function syncRouteModalLiveMarkers() {
+  clearOverlayBox(rLiveMarkers);
+  if (!rMap || !rRide || !currentUser || rRide.status === "closed") return;
+  const b = allBookings.find(
+    x => x.rideId === rRide.id && x.status === "accepted" && (x.riderUid === currentUser.uid || x.driverUid === currentUser.uid)
+  );
+  const live = getLiveBookingState(b);
+  if (!live || (!live.driverLive && !live.riderLive)) return;
+  const libs = await loadGoogleMapsLibs().catch(() => null);
+  if (!libs || !rMap) return;
+  if (live.driverLive) {
+    const mO = new libs.AdvancedMarkerElement({
+      map: rMap,
+      position: { lat: live.driverLat, lng: live.driverLng },
+      content: makePinContent(`Offer · ${shortMapPlace(rRide.driverName || "Offer", "Offer")}`, "live-offer"),
+      title: "Offer Partner Live Location"
+    });
+    rLiveMarkers.push(mO);
+  }
+  if (live.riderLive) {
+    const mA = new libs.AdvancedMarkerElement({
+      map: rMap,
+      position: { lat: live.riderLat, lng: live.riderLng },
+      content: makePinContent(`Accept · ${shortMapPlace(b.riderName || "Partner", "Partner")}`, "live-accept"),
+      title: "Accept Partner Live Location"
+    });
+    rLiveMarkers.push(mA);
+  }
+}
+
 function closeRoute() {
   $("rmodal").classList.add("hidden");
   if (rWatch != null) { navigator.geolocation.clearWatch(rWatch); rWatch = null; }
   clearOverlayBox(rLayers);
   clearOverlayBox(dLayers);
+  clearOverlayBox(rLiveMarkers);
   clearOverlayItem(rYou);
   clearOverlayItem(rYouLine);
   rYou = null; rYouLine = null;
@@ -4444,7 +4911,10 @@ async function renderRideModal() {
   const dep = departOf(rRide), sel = rBundle.routes.find(r => r.i === rSel);
   $("rList").innerHTML = optionsHTML(rBundle, rSel, dep);
   document.querySelectorAll("[data-ropt]").forEach(b => b.onclick = () => { rSel = +b.dataset.ropt; renderRideModal(); });
-  if (rMap) await drawRoutes(rMap, rLayers, rBundle, rSel, i => { rSel = i; renderRideModal(); });
+  if (rMap) {
+    await drawRoutes(rMap, rLayers, rBundle, rSel, i => { rSel = i; renderRideModal(); });
+    await syncRouteModalLiveMarkers();
+  }
   const info = [`<div>Distance<b class="num">${fmtKm(sel.distance)}</b></div>`, `<div>Travel time<b class="num">${fmtMin(sel.duration)}</b></div>`];
   if (dep && !isNaN(dep)) info.push(`<div>Departs → arrives<b class="num">${fmtClock(dep)} → ${fmtClock(new Date(dep.getTime() + sel.duration * 1000))}</b></div>`);
   info.push(`<div>Fare<b class="num">৳${Number(rRide.price || 0)} / seat</b></div>`);

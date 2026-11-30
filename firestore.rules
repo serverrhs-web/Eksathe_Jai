@@ -113,7 +113,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'rideId', 'rideFrom', 'rideTo', 'rideDate', 'rideTime',
           'driverUid', 'driverName', 'riderUid', 'riderName',
-          'riderEmail', 'riderPhone', 'status', 'createdAt', 'updatedAt'
+          'riderEmail', 'riderPhone', 'status',
+          'driverLat', 'driverLng', 'driverSharing', 'driverLocUpdatedAt',
+          'riderLat', 'riderLng', 'riderSharing', 'riderLocUpdatedAt',
+          'createdAt', 'updatedAt'
         ])
         && data.rideId is string && isValidId(data.rideId)
         && data.driverUid is string && isValidId(data.driverUid)
@@ -128,6 +131,14 @@ service cloud.firestore {
         && (!('riderName' in data) || (data.riderName is string && data.riderName.size() <= 120))
         && (!('riderEmail' in data) || (data.riderEmail is string && data.riderEmail.size() <= 160))
         && (!('riderPhone' in data) || (data.riderPhone is string && data.riderPhone.size() <= 40))
+        && (!('driverLat' in data) || (data.driverLat is number && data.driverLat >= -90 && data.driverLat <= 90))
+        && (!('driverLng' in data) || (data.driverLng is number && data.driverLng >= -180 && data.driverLng <= 180))
+        && (!('driverSharing' in data) || data.driverSharing is bool)
+        && (!('driverLocUpdatedAt' in data) || data.driverLocUpdatedAt is timestamp)
+        && (!('riderLat' in data) || (data.riderLat is number && data.riderLat >= -90 && data.riderLat <= 90))
+        && (!('riderLng' in data) || (data.riderLng is number && data.riderLng >= -180 && data.riderLng <= 180))
+        && (!('riderSharing' in data) || data.riderSharing is bool)
+        && (!('riderLocUpdatedAt' in data) || data.riderLocUpdatedAt is timestamp)
         && data.status is string && data.status in ['pending', 'accepted', 'declined', 'cancelled']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -337,6 +348,10 @@ service cloud.firestore {
         && incoming().riderUid == request.auth.uid
         && incoming().driverUid != request.auth.uid
         && incoming().status in ['pending', 'accepted']
+        && !('driverLat' in incoming())
+        && !('driverLng' in incoming())
+        && !('driverSharing' in incoming())
+        && !('driverLocUpdatedAt' in incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/rides/$(incoming().rideId))
@@ -352,11 +367,37 @@ service cloud.firestore {
         && incoming().riderUid == existing().riderUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
         && (
-          (existing().driverUid == request.auth.uid && incoming().status in ['accepted', 'declined'])
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              (existing().driverUid == request.auth.uid && incoming().status in ['accepted', 'declined'])
+              ||
+              (existing().riderUid == request.auth.uid && incoming().status in ['accepted', 'cancelled'])
+            )
+          )
           ||
-          (existing().riderUid == request.auth.uid && incoming().status in ['accepted', 'cancelled'])
+          (
+            existing().status == 'accepted'
+            && existing().driverUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['driverLat', 'driverLng', 'driverSharing', 'driverLocUpdatedAt', 'updatedAt'])
+            && incoming().driverSharing is bool
+            && incoming().driverLocUpdatedAt == request.time
+            && exists(/databases/$(database)/documents/rides/$(existing().rideId))
+            && get(/databases/$(database)/documents/rides/$(existing().rideId)).data.status == 'open'
+          )
+          ||
+          (
+            existing().status == 'accepted'
+            && existing().riderUid == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['riderLat', 'riderLng', 'riderSharing', 'riderLocUpdatedAt', 'updatedAt'])
+            && incoming().riderSharing is bool
+            && incoming().riderLocUpdatedAt == request.time
+            && exists(/databases/$(database)/documents/rides/$(existing().rideId))
+            && get(/databases/$(database)/documents/rides/$(existing().rideId)).data.status == 'open'
+          )
         );
 
       allow delete: if isVerified()
