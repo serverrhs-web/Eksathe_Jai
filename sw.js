@@ -1,5 +1,5 @@
 // Service worker: offline PWA app shell caching (never caches /api/* responses).
-const CACHE = "eksathe-jai-v7";
+const CACHE = "eksathe-jai-v12";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png", "/assets/aistudio/image_c0b4b0a0.png"];
 
 self.addEventListener("install", (e) => {
