@@ -19,9 +19,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script>
 window.__gmpQuotaTriggered = false;
+window.__gmpAuthFailed = false;
+window.__gmpBannerReason = '';
 window.gm_authFailure = function () {
+  window.__gmpAuthFailed = true;
+  window.__gmpBannerReason = 'auth';
   window.__gmpQuotaTriggered = true;
-  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded', { detail: { reason: 'auth' } }));
 };
 (function () {
   var origError = console.error;
@@ -29,8 +33,9 @@ window.gm_authFailure = function () {
     origError.apply(console, arguments);
     var msg = Array.prototype.slice.call(arguments).map(function (a) { return String(a); }).join(' ');
     if (msg.indexOf('OverQuotaMapError') !== -1 || msg.indexOf('QuotaExceededError') !== -1) {
+      window.__gmpBannerReason = 'quota';
       window.__gmpQuotaTriggered = true;
-      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded', { detail: { reason: 'quota' } }));
     }
   };
 })();
@@ -562,10 +567,12 @@ img.rc-pin{display:block;padding:3px;object-fit:contain}
   background:rgba(18,19,22,.92);color:#fff;font-size:12px;font-weight:700;
   border:1px solid rgba(255,255,255,.16);
   box-shadow:0 10px 26px rgba(17,24,39,.24);
-  pointer-events:none;
+  pointer-events:none;max-width:min(320px,calc(100% - 32px));
 }
 .map-eta-pill.hidden{display:none}
+.map-eta-pill.err{background:rgba(190,18,60,.94);border-color:rgba(255,255,255,.28)}
 .map-eta-dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex-shrink:0}
+.map-eta-pill.err .map-eta-dot{background:#FDE68A}
 
 .ws-overlay{
   position:absolute;top:16px;left:16px;z-index:400;width:min(355px,calc(100% - 32px));
@@ -780,6 +787,16 @@ img.rc-pin{display:block;padding:3px;object-fit:contain}
 }
 .gmp-quota-banner.hidden{display:none}
 .gmp-quota-banner a{text-decoration:underline;font-weight:700;color:#451A03}
+.map-fallback{
+  width:100%;height:100%;min-height:180px;display:flex;align-items:center;justify-content:center;
+  padding:20px;text-align:center;background:#EEF1F4;color:var(--ink);
+}
+.map-fallback-card{
+  max-width:360px;background:rgba(255,255,255,.94);border:1px solid var(--line);
+  border-radius:14px;padding:16px 18px;box-shadow:0 10px 26px rgba(17,24,39,.08);
+}
+.map-fallback-card b{display:block;font-size:14px;font-weight:800;margin-bottom:6px;color:var(--ink)}
+.map-fallback-card p{margin:0;font-size:12px;line-height:1.5;color:var(--muted)}
 .verify-banner{
   background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;border-radius:12px;
   padding:10px 12px;margin-bottom:12px;font-size:12px;display:flex;
@@ -887,7 +904,7 @@ img.rc-pin{display:block;padding:3px;object-fit:contain}
 </head>
 <body>
 <div id="gmpQuotaBanner" class="gmp-quota-banner hidden" role="status" aria-live="polite">
-  Google Maps Platform quota or billing notice: maps or routing data may be temporarily limited.
+  <span id="gmpBannerText">Google Maps Platform quota or billing notice: maps or routing data may be temporarily limited.</span>
   <a href="https://developers.google.com/maps/documentation/javascript/error-messages?utm_campaign=gmp_mcp_codeassist_v1_aistudio" target="_blank" rel="noopener noreferrer">Check Google Maps status &amp; docs</a>.
 </div>
 
@@ -1836,11 +1853,22 @@ let apiConfig = {
   whatsappBaseUrl: "https://wa.me"
 };
 
-function showGmpQuotaBanner() {
+function showGmpQuotaBanner(reasonOrEvt) {
   const b = $("gmpQuotaBanner");
+  const txt = $("gmpBannerText");
+  const reason = (typeof reasonOrEvt === "string" ? reasonOrEvt : reasonOrEvt?.detail?.reason) || window.__gmpBannerReason || "quota";
+  if (txt) {
+    if (reason === "missing_key") {
+      txt.textContent = "Google Maps API key is not configured on the server. Set GOOGLE_MAPS_API_KEY in your hosting environment variables (e.g. Render) to show maps, pins, and road routes. ";
+    } else if (reason === "auth") {
+      txt.textContent = "Google Maps authorization failed for this domain or API key. Check Maps JavaScript API, Routes API, billing, and allowed HTTP referrers (such as *.onrender.com/*). ";
+    } else {
+      txt.textContent = "Google Maps Platform quota or billing notice: maps or routing data may be temporarily limited. ";
+    }
+  }
   if (b) b.classList.remove("hidden");
 }
-if (window.__gmpQuotaTriggered) showGmpQuotaBanner();
+if (window.__gmpQuotaTriggered) showGmpQuotaBanner(window.__gmpBannerReason || "quota");
 window.addEventListener("gmp-quota-exceeded", showGmpQuotaBanner);
 
 try {
@@ -1854,6 +1882,8 @@ try {
     if (payload?.maps?.configured && payload.maps.apiKey) {
       mapsApiKey = payload.maps.apiKey;
       mapsConfigured = true;
+    } else {
+      showGmpQuotaBanner("missing_key");
     }
     if (payload?.apis) apiConfig = { ...apiConfig, ...payload.apis };
   }
@@ -2176,6 +2206,7 @@ function triggerEnterAnim(el, cls = "page-enter") {
 }
 
 function isMapViewportVisible() {
+  if ($("app")?.classList.contains("hidden")) return false;
   if (activePage === "activity" || activePage === "profile" || activePage === "post") return false;
   if (window.innerWidth >= 1024) return true;
   return $("appShell")?.classList.contains("mobile-show-map");
@@ -2207,7 +2238,7 @@ function showPage(p) {
   if (p === "records") renderRecords();
   if (p === "profile") renderProfilePage();
 
-  if (!isWide && isMapViewportVisible()) {
+  if (isMapViewportVisible()) {
     setTimeout(async () => {
       await ensureWsMap();
       triggerMapResize(wsMap);
@@ -2296,6 +2327,14 @@ function showApp() {
   $("authScreen").classList.add("hidden");
   $("app").classList.remove("hidden");
   triggerEnterAnim($("appShell"), "shell-enter");
+  requestAnimationFrame(() => {
+    if (isMapViewportVisible()) {
+      ensureWsMap().then(() => {
+        triggerMapResize(wsMap);
+        syncWorkspaceSelection();
+      });
+    }
+  });
 }
 
 $("googleBtn").onclick = async () => {
@@ -3836,20 +3875,32 @@ const fetchJSON = async (url, ms = 12000) => {
     const r = await fetch(url, { signal: c.signal, headers: { Accept: "application/json" } });
     let data = null;
     try { data = await r.json(); } catch {}
-    if (r.status === 429 || data?.status === "RESOURCE_EXHAUSTED") {
-      showGmpQuotaBanner();
-      throw new Error(data?.error || "Google Maps API quota exceeded.");
+    if (r.status === 429 || data?.status === "RESOURCE_EXHAUSTED" || data?.code === "RESOURCE_EXHAUSTED") {
+      showGmpQuotaBanner("quota");
+      const err = new Error(data?.error || "Google Maps API quota exceeded.");
+      err.httpStatus = r.status;
+      err.code = "RESOURCE_EXHAUSTED";
+      throw err;
     }
-    if (!r.ok) throw new Error(data?.error || ("HTTP " + r.status));
+    if (!r.ok) {
+      const err = new Error(data?.error || ("HTTP " + r.status));
+      err.httpStatus = r.status;
+      err.code = data?.code || "";
+      throw err;
+    }
     return data;
   } finally { clearTimeout(t); }
 };
 
 let gmpLoadPromise = null;
-async function loadGoogleMapsLibs() {
+async function ensureGoogleMapsSdkLoaded() {
+  if (window.__gmpAuthFailed) {
+    showGmpQuotaBanner("auth");
+    throw new Error("Google Maps authorization failed for this domain or API key.");
+  }
   if (!mapsApiKey) {
-    showGmpQuotaBanner();
-    throw new Error("Google Maps API key is not configured.");
+    showGmpQuotaBanner("missing_key");
+    throw new Error("Google Maps API key is not configured on the server.");
   }
   if (!gmpLoadPromise) {
     gmpLoadPromise = new Promise((resolve, reject) => {
@@ -3865,6 +3916,9 @@ async function loadGoogleMapsLibs() {
       s.onerror = () => reject(new Error("Could not load Google Maps JavaScript API."));
       document.head.appendChild(s);
     }).then(async () => {
+      if (window.__gmpAuthFailed) {
+        throw new Error("Google Maps authorization failed for this domain or API key.");
+      }
       const [mapsLib, markerLib, coreLib] = await Promise.all([
         google.maps.importLibrary("maps"),
         google.maps.importLibrary("marker"),
@@ -3888,11 +3942,68 @@ async function loadGoogleMapsLibs() {
   return gmpLoadPromise;
 }
 
+async function loadGoogleMapsLibs() {
+  return ensureGoogleMapsSdkLoaded();
+}
+
 function triggerMapResize(map) {
   if (!map || !window.google?.maps?.event) return;
   try {
     window.google.maps.event.trigger(map, "resize");
   } catch {}
+}
+
+const mapResizeObservers = new WeakMap();
+function observeMapContainer(el, map, onVisibleResize) {
+  if (!el || typeof ResizeObserver === "undefined") return;
+  const prev = mapResizeObservers.get(el);
+  if (prev) {
+    try { prev.disconnect(); } catch {}
+  }
+  let lastW = el.clientWidth || 0;
+  let lastH = el.clientHeight || 0;
+  const ro = new ResizeObserver(() => {
+    const w = el.clientWidth || 0;
+    const h = el.clientHeight || 0;
+    if (w <= 0 || h <= 0) return;
+    if (w !== lastW || h !== lastH) {
+      const wasZero = lastW === 0 || lastH === 0;
+      lastW = w;
+      lastH = h;
+      triggerMapResize(map);
+      if (typeof onVisibleResize === "function") onVisibleResize(wasZero);
+    }
+  });
+  ro.observe(el);
+  mapResizeObservers.set(el, ro);
+}
+
+function renderMapFallback(containerId, title, detail) {
+  const el = $(containerId);
+  if (!el) return;
+  el.innerHTML = `<div class="map-fallback"><div class="map-fallback-card"><b>${esc(title)}</b><p>${esc(detail)}</p></div></div>`;
+}
+
+function hasRideCoords(r) {
+  if (!r) return false;
+  return Number.isFinite(Number(r.fromLat)) &&
+    Number.isFinite(Number(r.fromLng)) &&
+    Number.isFinite(Number(r.toLat)) &&
+    Number.isFinite(Number(r.toLng));
+}
+
+function rideCoordsPair(r) {
+  return {
+    a: { lat: Number(r.fromLat), lng: Number(r.fromLng) },
+    b: { lat: Number(r.toLat), lng: Number(r.toLng) }
+  };
+}
+
+function toLatLngLiteral(pt) {
+  if (!pt) return null;
+  const lat = typeof pt.lat === "function" ? pt.lat() : Number(pt.lat);
+  const lng = typeof pt.lng === "function" ? pt.lng() : Number(pt.lng);
+  return (Number.isFinite(lat) && Number.isFinite(lng)) ? { lat, lng } : null;
 }
 
 function clearOverlayItem(item) {
@@ -3964,12 +4075,35 @@ function placeQueries(name) {
     .map(x => /dhaka|bangladesh/i.test(x) ? x : x + ", Dhaka, Bangladesh");
 }
 
+async function searchPlaceViaJsSdk(q) {
+  if (!mapsApiKey || window.__gmpAuthFailed) return null;
+  await ensureGoogleMapsSdkLoaded();
+  const { Place } = await google.maps.importLibrary("places");
+  const { places } = await Place.searchByText({
+    textQuery: q,
+    fields: ["displayName", "formattedAddress", "location"],
+    locationBias: { south: 23.6, west: 90.2, north: 24.1, east: 90.6 },
+    language: "en",
+    region: "bd",
+    maxResultCount: 1
+  });
+  const first = places?.[0];
+  const ll = toLatLngLiteral(first?.location);
+  if (!ll) return null;
+  return {
+    lat: ll.lat,
+    lng: ll.lng,
+    label: first?.formattedAddress || first?.displayName || q
+  };
+}
+
 function geocode(name) {
   const key = "geo_v4:" + name;
   const hit = lsGet(key);
   if (hit) return Promise.resolve(hit);
   const job = geoQueue.then(async () => {
-    for (const q of placeQueries(name)) {
+    const queries = placeQueries(name);
+    for (const q of queries) {
       try {
         const d = await fetchJSON("/api/geocode?q=" + encodeURIComponent(q));
         const first = d?.results?.[0];
@@ -3983,8 +4117,17 @@ function geocode(name) {
           return p;
         }
       } catch (err) {
-        if (/quota/i.test(err?.message || "")) throw err;
+        if (err?.code === "RESOURCE_EXHAUSTED" || /quota/i.test(err?.message || "")) throw err;
       }
+    }
+    for (const q of queries) {
+      try {
+        const p = await searchPlaceViaJsSdk(q);
+        if (p) {
+          lsSet(key, p);
+          return p;
+        }
+      } catch {}
     }
     return null;
   });
@@ -4014,7 +4157,8 @@ function viaRoads(r) {
   const weights = new Map();
   for (const leg of r.legs || []) {
     for (const step of leg.steps || []) {
-      const instr = String(step.navigationInstruction?.instructions || "").replace(/\s+/g, " ").trim();
+      const rawInstr = step.navigationInstruction?.instructions || step.instructions || "";
+      const instr = String(rawInstr).replace(/\s+/g, " ").trim();
       const match = instr.match(/(?:onto|toward|on|via)\s+([^,\n(]+)/i);
       const road = (match?.[1] || "").trim();
       if (road && road.length >= 3 && road.length <= 60) {
@@ -4024,22 +4168,69 @@ function viaRoads(r) {
   }
   const top = [...weights.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
   if (top.length) return top;
-  if (Array.isArray(r.routeLabels) && r.routeLabels.length) return [r.routeLabels[0].replace(/_/g, " ")];
+  if (Array.isArray(r.routeLabels) && r.routeLabels.length) return [String(r.routeLabels[0]).replace(/_/g, " ")];
   return ["Main Dhaka corridor"];
 }
 
-async function computeGoogleRoutes(a, b) {
-  const d = await fetchJSON(
-    `/api/route?fromLat=${encodeURIComponent(a.lat)}&fromLng=${encodeURIComponent(a.lng)}&toLat=${encodeURIComponent(b.lat)}&toLng=${encodeURIComponent(b.lng)}`,
-    20000
-  );
-  if (!d?.routes || !d.routes.length) throw new Error("No drivable route found");
-  return d.routes.map((r, i) => {
-    const duration = parseInt(String(r.duration || "0").replace(/s$/i, ""), 10) || 0;
+async function computeRoutesViaJsSdk(a, b) {
+  await ensureGoogleMapsSdkLoaded();
+  const { Route } = await google.maps.importLibrary("routes");
+  const baseReq = {
+    origin: { lat: Number(a.lat), lng: Number(a.lng) },
+    destination: { lat: Number(b.lat), lng: Number(b.lng) },
+    travelMode: "DRIVING",
+    computeAlternativeRoutes: true,
+    fields: ["path", "distanceMeters", "durationMillis", "legs", "routeLabels"]
+  };
+  let resp;
+  try {
+    resp = await Route.computeRoutes(baseReq);
+  } catch {
+    resp = await Route.computeRoutes({
+      origin: baseReq.origin,
+      destination: baseReq.destination,
+      travelMode: "DRIVING",
+      fields: ["path", "distanceMeters", "durationMillis"]
+    });
+  }
+  const list = Array.isArray(resp?.routes) ? resp.routes : [];
+  if (!list.length) throw new Error("No drivable route found");
+  return list.map((r, i) => {
+    const duration = Math.round(Number(r.durationMillis || 0) / 1000);
     const distance = Number(r.distanceMeters || 0);
-    const coords = r.polyline?.encodedPolyline ? decodePolyline(r.polyline.encodedPolyline) : [a, b];
-    return { i, distance, duration, coords, via: viaRoads(r) };
+    const coords = Array.isArray(r.path) && r.path.length
+      ? r.path.map(toLatLngLiteral).filter(Boolean)
+      : [a, b];
+    return { i, distance, duration, coords: coords.length ? coords : [a, b], via: viaRoads(r) };
   }).sort((x, y) => x.duration - y.duration).map((r, i) => ({ ...r, i }));
+}
+
+async function computeGoogleRoutes(a, b) {
+  try {
+    const d = await fetchJSON(
+      `/api/route?fromLat=${encodeURIComponent(a.lat)}&fromLng=${encodeURIComponent(a.lng)}&toLat=${encodeURIComponent(b.lat)}&toLng=${encodeURIComponent(b.lng)}`,
+      20000
+    );
+    if (!d?.routes || !d.routes.length) throw new Error("No drivable route found");
+    return d.routes.map((r, i) => {
+      const duration = parseInt(String(r.duration || "0").replace(/s$/i, ""), 10) || 0;
+      const distance = Number(r.distanceMeters || 0);
+      const coords = r.polyline?.encodedPolyline ? decodePolyline(r.polyline.encodedPolyline) : [a, b];
+      return { i, distance, duration, coords, via: viaRoads(r) };
+    }).sort((x, y) => x.duration - y.duration).map((r, i) => ({ ...r, i }));
+  } catch (serverErr) {
+    if (serverErr?.message === "No drivable route found" || serverErr?.code === "RESOURCE_EXHAUSTED") {
+      throw serverErr;
+    }
+    if (!mapsApiKey || window.__gmpAuthFailed) {
+      throw serverErr;
+    }
+    try {
+      return await computeRoutesViaJsSdk(a, b);
+    } catch {
+      throw serverErr;
+    }
+  }
 }
 
 const fmtMin = s => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
@@ -4104,6 +4295,7 @@ async function createGoogleMap(id, center = DHAKA_CENTER, zoom = 12, opts = {}) 
   const el = $(id);
   if (!el) return null;
   const libs = await loadGoogleMapsLibs();
+  el.innerHTML = "";
   const map = new libs.Map(el, {
     center,
     zoom,
@@ -4114,18 +4306,33 @@ async function createGoogleMap(id, center = DHAKA_CENTER, zoom = 12, opts = {}) 
     clickableIcons: false,
     gestureHandling: "greedy"
   });
+  observeMapContainer(el, map, opts.onResize);
   return { map, libs };
 }
 
 /* Right-Pane Interactive Workspace Map & Floating Blur Card */
 let wsMap = null, wsLibs = null, wsTrafficLayer = null, wsTrafficOn = false;
 let wsRouteLayers = [], wsYouMarker = null, wsLoadSeq = 0, wsCurrentBundle = null, wsCurrentWeather = null;
-let wsMapInitPromise = null;
+let wsMapInitPromise = null, wsLastBounds = null, wsRouteNotice = "";
+
+function getWsFitPadding() {
+  const hasDesktopOverlay = window.innerWidth >= 1024 && !$("wsOverlay").classList.contains("hidden") && !wsOverlayCollapsedDesktop;
+  return hasDesktopOverlay
+    ? { top: 84, right: 64, bottom: 64, left: window.innerWidth <= 1279 ? 64 : 395 }
+    : 60;
+}
 
 async function ensureWsMap() {
   if (wsMap && wsLibs) return { map: wsMap, libs: wsLibs };
   if (wsMapInitPromise) return wsMapInitPromise;
-  wsMapInitPromise = createGoogleMap("wsMap", DHAKA_CENTER, 12, { zoomControl: true }).then(res => {
+  wsMapInitPromise = createGoogleMap("wsMap", DHAKA_CENTER, 12, {
+    zoomControl: true,
+    onResize: () => {
+      if (wsMap && wsLastBounds) {
+        try { wsMap.fitBounds(wsLastBounds, getWsFitPadding()); } catch {}
+      }
+    }
+  }).then(res => {
     if (!res) return null;
     wsMap = res.map;
     wsLibs = res.libs;
@@ -4134,8 +4341,14 @@ async function ensureWsMap() {
       wsTrafficLayer.setMap(wsMap);
     }
     return res;
-  }).catch(() => {
+  }).catch(err => {
     wsMapInitPromise = null;
+    const msg = !mapsApiKey
+      ? "Set GOOGLE_MAPS_API_KEY in your server environment variables (e.g. Render) to enable the live map."
+      : (window.__gmpAuthFailed
+        ? "Google Maps key or domain referrer is not authorized for this host. Use the ↗ button on any ride to open Google Maps."
+        : (err?.message || "Could not load Google Maps right now."));
+    renderMapFallback("wsMap", "Map unavailable", msg);
     return null;
   });
   return wsMapInitPromise;
@@ -4283,6 +4496,7 @@ function renderWsOverlay(r) {
         <div class="ov-cell"><small>Schedule</small><b>${esc(formatDateTime(r.date, r.time))}</b></div>
         <div class="ov-cell"><small>University</small><b>${esc(r.university || "Campus")}</b></div>
       </div>
+      ${wsRouteNotice ? `<div style="font-size:11px;color:var(--red-dark);background:var(--red-soft);border:1px solid var(--red-border);border-radius:9px;padding:7px 9px;margin-bottom:10px">${esc(wsRouteNotice)}</div>` : ""}
       ${!wsAnonymous ? `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;font-size:12px">
         <span>Partner: <button type="button" class="driver-btn" data-profile="${esc(r.driverUid)}">${esc(r.driverName || "Student")}</button></span>
         <span style="color:var(--green-dark);font-weight:700">${driverStats.avgRating ? `★ ${driverStats.avgRating}` : "New partner"}</span>
@@ -4294,10 +4508,11 @@ function renderWsOverlay(r) {
     `;
   } else if (wsTab === "tracking") {
     const route = wsCurrentBundle?.routes?.[0];
-    const dist = route ? fmtKm(route.distance) : (r.distanceKm ? `${r.distanceKm} km` : "Calculating…");
+    const dist = route ? fmtKm(route.distance) : (r.distanceKm ? `${r.distanceKm} km` : "Unavailable");
     const dur = route ? fmtMin(route.duration) : (r.durationMin ? `${r.durationMin} min` : "—");
     const via = route?.via?.length ? route.via.join(", ") : (r.routeVia || "Standard Dhaka corridor");
     const wxText = wsCurrentWeather ? `${wsCurrentWeather.temp}°C · ${wsCurrentWeather.text} (${wsCurrentWeather.rain}% rain)` : "Checking forecast…";
+    const gmapsHref = $("wsOvGmaps")?.href || `${apiConfig.googleMapsBaseUrl}/dir/?api=1&origin=${encodeURIComponent(r.from)}&destination=${encodeURIComponent(r.to)}&travelmode=driving`;
     $("wsOvBody").innerHTML = `
       <div class="v-timeline">
         <div class="v-step">
@@ -4313,6 +4528,8 @@ function renderWsOverlay(r) {
           <div><b>Destination</b><span>${esc(r.to)}</span></div>
         </div>
       </div>
+      ${wsRouteNotice ? `<div style="font-size:11px;color:var(--red-dark);background:var(--red-soft);border:1px solid var(--red-border);border-radius:9px;padding:7px 9px;margin-bottom:10px">${esc(wsRouteNotice)}</div>` : ""}
+      <a class="btn-blue btn-full" href="${esc(gmapsHref)}" target="_blank" rel="noopener noreferrer">Navigate in Google Maps ↗</a>
     `;
   } else if (isAccepted && !isEnded) {
     const offerStats = getUserStats(r.driverUid);
@@ -4342,11 +4559,14 @@ function renderWsOverlay(r) {
 
 async function syncWorkspaceSelection() {
   if (!isMapViewportVisible()) return;
-  const ctx = await ensureWsMap();
-  if (!ctx) return;
   const r = rawRides.find(x => x.id === selectedRideId) || allRides[0] || rawRides[0];
   clearOverlayBox(wsRouteLayers);
-  if ($("wsEtaPill")) $("wsEtaPill").classList.add("hidden");
+  wsLastBounds = null;
+  wsRouteNotice = "";
+  if ($("wsEtaPill")) {
+    $("wsEtaPill").classList.add("hidden");
+    $("wsEtaPill").classList.remove("err");
+  }
   if (!r) { $("wsOverlay").classList.add("hidden"); return; }
 
   selectedRideId = r.id;
@@ -4354,19 +4574,68 @@ async function syncWorkspaceSelection() {
   wsCurrentWeather = null;
   renderWsOverlay(r);
 
+  const ctx = await ensureWsMap();
+  if (!ctx) {
+    wsRouteNotice = !mapsApiKey
+      ? "Google Maps key missing on server — use Navigate in Google Maps ↗."
+      : "Map preview unavailable — use Navigate in Google Maps ↗.";
+    renderWsOverlay(r);
+    return;
+  }
+
   const seq = ++wsLoadSeq;
+  let a = null, b = null;
   try {
-    let b;
-    if (r.fromLat != null && r.toLat != null) {
-      const routes = await computeGoogleRoutes({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
-      b = { a: { lat: r.fromLat, lng: r.fromLng }, b: { lat: r.toLat, lng: r.toLng }, routes };
+    if (hasRideCoords(r)) {
+      ({ a, b } = rideCoordsPair(r));
     } else {
-      b = await getRouteBundle(r.from, r.to);
+      a = await geocode(r.from);
+      b = await geocode(r.to);
     }
     if (seq !== wsLoadSeq || !wsMap || !wsLibs) return;
-    wsCurrentBundle = b;
 
-    const mainRoute = b.routes[0];
+    if (!a || !b) {
+      wsRouteNotice = "Could not locate pickup/destination coordinates. Check Google Maps API key or Geocoding/Places API.";
+      if ($("wsEtaPill") && $("wsEtaText")) {
+        $("wsEtaText").textContent = "Location unavailable";
+        $("wsEtaPill").classList.remove("hidden");
+        $("wsEtaPill").classList.add("err");
+      }
+      renderWsOverlay(r);
+      return;
+    }
+
+    const mA = new wsLibs.AdvancedMarkerElement({
+      map: wsMap,
+      position: a,
+      content: makePinContent(shortMapPlace(r.from, "Pickup"), "pickup"),
+      title: "Pickup: " + r.from,
+      zIndex: 250
+    });
+    attachMarkerInfo(wsLibs, wsMap, mA, `<b>Pickup:</b> ${esc(r.from)}`);
+    const mB = new wsLibs.AdvancedMarkerElement({
+      map: wsMap,
+      position: b,
+      content: makePinContent(shortMapPlace(r.to, "Destination"), "dest"),
+      title: "Destination: " + r.to,
+      zIndex: 260
+    });
+    attachMarkerInfo(wsLibs, wsMap, mB, `<b>Destination:</b> ${esc(r.to)}`);
+    wsRouteLayers.push(mA, mB);
+
+    let routes = null;
+    const cacheKey = `${r.from}→${r.to}`;
+    const cached = routeCache.get(cacheKey);
+    if (cached?.routes?.length) {
+      routes = cached.routes;
+    } else {
+      routes = await computeGoogleRoutes(a, b);
+      routeCache.set(cacheKey, { a, b, routes });
+    }
+    if (seq !== wsLoadSeq || !wsMap || !wsLibs) return;
+
+    wsCurrentBundle = { a, b, routes };
+    const mainRoute = routes[0];
     const lineHalo = new wsLibs.Polyline({
       map: wsMap,
       path: mainRoute.coords,
@@ -4383,80 +4652,82 @@ async function syncWorkspaceSelection() {
       strokeWeight: 5.5,
       zIndex: 2
     });
-    const mA = new wsLibs.AdvancedMarkerElement({
-      map: wsMap,
-      position: b.a,
-      content: makePinContent(shortMapPlace(r.from, "Pickup"), "pickup"),
-      title: "Pickup: " + r.from,
-      zIndex: 250
-    });
-    attachMarkerInfo(wsLibs, wsMap, mA, `<b>Pickup:</b> ${esc(r.from)}`);
-    const mB = new wsLibs.AdvancedMarkerElement({
-      map: wsMap,
-      position: b.b,
-      content: makePinContent(shortMapPlace(r.to, "Destination"), "dest"),
-      title: "Destination: " + r.to,
-      zIndex: 260
-    });
-    attachMarkerInfo(wsLibs, wsMap, mB, `<b>Destination:</b> ${esc(r.to)}`);
+    wsRouteLayers.push(lineHalo, line);
 
-    wsRouteLayers.push(lineHalo, line, mA, mB);
     const bounds = new wsLibs.LatLngBounds();
     mainRoute.coords.forEach(p => bounds.extend(p));
-    const hasDesktopOverlay = window.innerWidth >= 1024 && !$("wsOverlay").classList.contains("hidden") && !wsOverlayCollapsedDesktop;
-    const fitPad = hasDesktopOverlay
-      ? { top: 84, right: 64, bottom: 64, left: window.innerWidth <= 1279 ? 64 : 395 }
-      : 60;
-    wsMap.fitBounds(bounds, fitPad);
+    wsLastBounds = bounds;
+    wsMap.fitBounds(bounds, getWsFitPadding());
 
     if ($("wsEtaPill") && $("wsEtaText")) {
       $("wsEtaText").textContent = `${fmtMin(mainRoute.duration)} · ${fmtKm(mainRoute.distance)}`;
-      $("wsEtaPill").classList.remove("hidden");
+      $("wsEtaPill").classList.remove("hidden", "err");
     }
     renderWsOverlay(r);
 
-    weatherAt(b.a, r.date, r.time).then(w => {
+    weatherAt(a, r.date, r.time).then(w => {
       if (seq !== wsLoadSeq) return;
       wsCurrentWeather = w;
       if (wsTab === "tracking") renderWsOverlay(r);
     }).catch(() => {});
-  } catch {}
+  } catch (err) {
+    if (seq !== wsLoadSeq || !wsMap || !wsLibs) return;
+    if (a && b) {
+      wsCurrentBundle = { a, b, routes: [] };
+      const bounds = new wsLibs.LatLngBounds();
+      bounds.extend(a);
+      bounds.extend(b);
+      wsLastBounds = bounds;
+      wsMap.fitBounds(bounds, getWsFitPadding());
+    }
+    wsRouteNotice = err?.message
+      ? `Road path unavailable (${err.message}).`
+      : "Road path unavailable — check Routes API & key restrictions.";
+    if ($("wsEtaPill") && $("wsEtaText")) {
+      $("wsEtaText").textContent = "Road route unavailable";
+      $("wsEtaPill").classList.remove("hidden");
+      $("wsEtaPill").classList.add("err");
+    }
+    renderWsOverlay(r);
+  }
 }
 
 /* Route Modal (Google Maps JS, Routes v2 & Destination Preview) */
 async function drawRoutes(map, libs, layerBox, bundle, selIdx, onPick) {
   clearOverlayBox(layerBox);
-  bundle.routes.forEach(r => {
-    if (r.i === selIdx) return;
+  if (Array.isArray(bundle.routes) && bundle.routes.length) {
+    bundle.routes.forEach(r => {
+      if (r.i === selIdx) return;
+      const pl = new libs.Polyline({
+        map,
+        path: r.coords,
+        strokeColor: "#6B7280",
+        strokeOpacity: 0.78,
+        strokeWeight: 5,
+        zIndex: 1
+      });
+      pl.addListener("click", () => onPick(r.i));
+      layerBox.push(pl);
+    });
+    const sel = bundle.routes.find(r => r.i === selIdx) || bundle.routes[0];
+    const plHalo = new libs.Polyline({
+      map,
+      path: sel.coords,
+      strokeColor: "#121316",
+      strokeOpacity: 0.38,
+      strokeWeight: 9,
+      zIndex: 2
+    });
     const pl = new libs.Polyline({
       map,
-      path: r.coords,
-      strokeColor: "#6B7280",
-      strokeOpacity: 0.78,
-      strokeWeight: 5,
-      zIndex: 1
+      path: sel.coords,
+      strokeColor: "#E11D48",
+      strokeOpacity: 0.98,
+      strokeWeight: 6,
+      zIndex: 3
     });
-    pl.addListener("click", () => onPick(r.i));
-    layerBox.push(pl);
-  });
-  const sel = bundle.routes.find(r => r.i === selIdx);
-  const plHalo = new libs.Polyline({
-    map,
-    path: sel.coords,
-    strokeColor: "#121316",
-    strokeOpacity: 0.38,
-    strokeWeight: 9,
-    zIndex: 2
-  });
-  const pl = new libs.Polyline({
-    map,
-    path: sel.coords,
-    strokeColor: "#E11D48",
-    strokeOpacity: 0.98,
-    strokeWeight: 6,
-    zIndex: 3
-  });
-  layerBox.push(plHalo, pl);
+    layerBox.push(plHalo, pl);
+  }
 
   const mA = new libs.AdvancedMarkerElement({
     map,
@@ -4475,7 +4746,12 @@ async function drawRoutes(map, libs, layerBox, bundle, selIdx, onPick) {
   layerBox.push(mA, mB);
 
   const bounds = new libs.LatLngBounds();
-  bundle.routes.forEach(r => r.coords.forEach(p => bounds.extend(p)));
+  if (Array.isArray(bundle.routes) && bundle.routes.length) {
+    bundle.routes.forEach(r => r.coords.forEach(p => bounds.extend(p)));
+  } else {
+    bounds.extend(bundle.a);
+    bounds.extend(bundle.b);
+  }
   map.fitBounds(bounds, 42);
 }
 
@@ -4509,7 +4785,7 @@ $("rmodal").addEventListener("click", e => { if (e.target.id === "rmodal") close
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("rmodal").classList.contains("hidden")) closeRoute(); });
 
 async function renderRideModal() {
-  const dep = departOf(rRide), sel = rBundle.routes.find(r => r.i === rSel);
+  const dep = departOf(rRide), sel = rBundle.routes.find(r => r.i === rSel) || rBundle.routes[0];
   $("rList").innerHTML = optionsHTML(rBundle, rSel, dep);
   document.querySelectorAll("[data-ropt]").forEach(b => b.onclick = () => { rSel = +b.dataset.ropt; renderRideModal(); });
   if (rMap && rLibs) {
@@ -4530,7 +4806,10 @@ async function drawDestPreview() {
   clearOverlayBox(dLayers);
   if ($("dmap")) $("dmap").innerHTML = "";
   const res = await createGoogleMap("dmap", { lat: b.lat, lng: b.lng }, 16).catch(() => null);
-  if (!res) return;
+  if (!res) {
+    renderMapFallback("dmap", "Destination preview unavailable", "Tap Open in Google Maps above to view this stop directly.");
+    return;
+  }
   dMap = res.map; dLibs = res.libs;
   const destPin = new dLibs.AdvancedMarkerElement({
     map: dMap,
@@ -4555,32 +4834,56 @@ async function drawDestPreview() {
 async function openRoute(id) {
   const r = rawRides.find(x => x.id === id);
   if (!r) return;
-  rRide = r; rSel = 0;
+  rRide = r; rSel = 0; rBundle = null;
   $("rmodal").classList.remove("hidden");
   $("rTitle").textContent = `${r.from} → ${r.to}`;
   $("rSub").textContent = formatDateTime(r.date, r.time);
   $("rStatus").className = "rstatus"; $("rStatus").textContent = "Finding locations and roads…";
   $("rList").innerHTML = ""; $("rInfo").innerHTML = "";
+  $("rGmaps").href = `${apiConfig.googleMapsBaseUrl}/dir/?api=1&origin=${encodeURIComponent(r.from)}&destination=${encodeURIComponent(r.to)}&travelmode=driving`;
+  $("dName").textContent = r.to;
+  $("dEarth").href = `${apiConfig.googleMapsBaseUrl}/search/?api=1&query=${encodeURIComponent(r.to)}`;
   clearOverlayBox(rLayers);
   if ($("rmap")) $("rmap").innerHTML = "";
-  const ctx = await createGoogleMap("rmap", DHAKA_CENTER, 11).catch(() => null);
+  const ctx = await createGoogleMap("rmap", DHAKA_CENTER, 11).catch(err => {
+    renderMapFallback("rmap", "Map unavailable", err?.message || "Use Open in Google Maps below for directions.");
+    return null;
+  });
   rMap = ctx?.map || null;
   rLibs = ctx?.libs || null;
   setTimeout(() => triggerMapResize(rMap), 50);
+
+  let a = null, b = null;
   try {
-    let b;
-    if (r.fromLat != null && r.toLat != null) {
-      const routes = await computeGoogleRoutes({ lat: r.fromLat, lng: r.fromLng }, { lat: r.toLat, lng: r.toLng });
-      b = { a: { lat: r.fromLat, lng: r.fromLng }, b: { lat: r.toLat, lng: r.toLng }, routes };
-    } else b = await getRouteBundle(r.from, r.to);
-    rBundle = b;
-    $("rStatus").textContent = b.routes.length > 1 ? `${b.routes.length} routes found — tap one to compare.` : "Only one road option found.";
+    if (hasRideCoords(r)) {
+      ({ a, b } = rideCoordsPair(r));
+    } else {
+      a = await geocode(r.from);
+      b = await geocode(r.to);
+    }
+    if (!a) throw new Error(`Couldn't locate "${r.from}" on the map`);
+    if (!b) throw new Error(`Couldn't locate "${r.to}" on the map`);
+    $("rGmaps").href = `${apiConfig.googleMapsBaseUrl}/dir/?api=1&origin=${a.lat},${a.lng}&destination=${b.lat},${b.lng}&travelmode=driving`;
+
+    const cacheKey = `${r.from}→${r.to}`;
+    let routes = routeCache.get(cacheKey)?.routes;
+    if (!routes?.length) {
+      routes = await computeGoogleRoutes(a, b);
+      routeCache.set(cacheKey, { a, b, routes });
+    }
+    rBundle = { a, b, routes };
+    $("rStatus").textContent = routes.length > 1 ? `${routes.length} routes found — tap one to compare.` : "Only one road option found.";
     await renderRideModal();
-    weatherAt(b.a, r.date, r.time).then(w => {
+    weatherAt(a, r.date, r.time).then(w => {
       const el = $("rWx");
       if (el) el.innerHTML = w ? `Weather at pickup<b>${w.temp}°C · ${esc(w.text)} · ${w.rain}% rain</b>` : `Weather at pickup<b>Forecast not available yet</b>`;
     }).catch(() => { const el = $("rWx"); if (el) el.innerHTML = "Weather at pickup<b>Unavailable</b>"; });
   } catch (e) {
+    if (a && b) {
+      rBundle = { a, b, routes: [] };
+      if (rMap && rLibs) await drawRoutes(rMap, rLibs, rLayers, rBundle, 0, () => {});
+      await drawDestPreview();
+    }
     $("rStatus").className = "rstatus err";
     $("rStatus").textContent = (e.name === "AbortError" ? "Routing timed out. " : "") + (e.message || "Could not load route.");
   }
@@ -4642,7 +4945,10 @@ $("previewRouteBtn").onclick = async () => {
     pBundle = await getRouteBundle(from, to); pSel = 0;
     $("pmap").classList.remove("hidden");
     if (!pMap || !pLibs) {
-      const ctx = await createGoogleMap("pmap", DHAKA_CENTER, 12);
+      const ctx = await createGoogleMap("pmap", DHAKA_CENTER, 12).catch(err => {
+        renderMapFallback("pmap", "Map preview unavailable", err?.message || "Could not load Google Maps.");
+        return null;
+      });
       pMap = ctx?.map || null;
       pLibs = ctx?.libs || null;
     }
@@ -4702,6 +5008,7 @@ async function pickOnMap(which) {
   try {
     ctx = await createGoogleMap("pkMap", startCenter, c0 ? 16 : 12);
   } catch (err) {
+    renderMapFallback("pkMap", "Map unavailable", err?.message || "Could not load Google Maps.");
     if ($("pkStatus")) {
       $("pkStatus").className = "rstatus err";
       $("pkStatus").textContent = err?.message || "Could not load Google Maps.";
@@ -4803,7 +5110,10 @@ $("postLiveBtn").onclick = async () => {
   }
   $("pmap").classList.remove("hidden");
   if (!pMap || !pLibs) {
-    const ctx = await createGoogleMap("pmap", DHAKA_CENTER, 12).catch(() => null);
+    const ctx = await createGoogleMap("pmap", DHAKA_CENTER, 12).catch(err => {
+      renderMapFallback("pmap", "Map unavailable", err?.message || "Could not load Google Maps.");
+      return null;
+    });
     pMap = ctx?.map || null;
     pLibs = ctx?.libs || null;
   }

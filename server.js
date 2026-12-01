@@ -43,7 +43,19 @@ function stripTrailingSlash(url) {
 
 function getMapsApiKey() {
   return String(
-    process.env.GOOGLE_MAPS_API_KEY ||
+    process.env.GOOGLE_MAPS_BROWSER_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GMP_API_KEY ||
+      process.env.MAPS_API_KEY ||
+      ''
+  ).trim();
+}
+
+function getServerMapsApiKey() {
+  return String(
+    process.env.GOOGLE_MAPS_SERVER_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
       process.env.VITE_GOOGLE_MAPS_API_KEY ||
       process.env.GMP_API_KEY ||
       process.env.MAPS_API_KEY ||
@@ -81,11 +93,37 @@ function loadFirebaseConfig() {
 }
 
 class MapsUpstreamError extends Error {
-  constructor(status, message, rpcStatus = '') {
+  constructor(status, message, rpcStatus = '', code = '') {
     super(message);
     this.httpStatus = status;
     this.rpcStatus = rpcStatus;
+    this.code = code;
   }
+}
+
+function classifyMapsError(httpStatus, message = '', rpcStatus = '', details = []) {
+  const haystack = `${message} ${JSON.stringify(details || [])}`.toLowerCase();
+  if (httpStatus === 429 || rpcStatus === 'RESOURCE_EXHAUSTED') {
+    return 'RESOURCE_EXHAUSTED';
+  }
+  if (
+    haystack.includes('referer') ||
+    haystack.includes('referrer') ||
+    haystack.includes('api_key_http_referrer_blocked')
+  ) {
+    return 'REFERER_BLOCKED';
+  }
+  if (
+    haystack.includes('service_disabled') ||
+    haystack.includes('has not been used in project') ||
+    haystack.includes('is disabled')
+  ) {
+    return 'API_NOT_ENABLED';
+  }
+  if (httpStatus === 403 || rpcStatus === 'PERMISSION_DENIED') {
+    return 'PERMISSION_DENIED';
+  }
+  return 'UPSTREAM_ERROR';
 }
 
 async function fetchGoogleMapsApi(url, { method = 'GET', headers = {}, body, timeoutMs = 15000 } = {}) {
@@ -112,10 +150,13 @@ async function fetchGoogleMapsApi(url, { method = 'GET', headers = {}, body, tim
       }
     }
     const rpcStatus = data?.error?.status || '';
+    const errMsg = data?.error?.message || '';
+    const errCode = classifyMapsError(res.status, errMsg, rpcStatus, data?.error?.details);
     if (res.status === 429 || rpcStatus === 'RESOURCE_EXHAUSTED') {
       throw new MapsUpstreamError(
         429,
-        data?.error?.message || 'Google Maps API quota exceeded.',
+        errMsg || 'Google Maps API quota exceeded.',
+        'RESOURCE_EXHAUSTED',
         'RESOURCE_EXHAUSTED'
       );
     }
@@ -123,17 +164,18 @@ async function fetchGoogleMapsApi(url, { method = 'GET', headers = {}, body, tim
       const status = res.status >= 400 && res.status < 600 ? res.status : 502;
       throw new MapsUpstreamError(
         status,
-        data?.error?.message || `Google Maps upstream HTTP ${res.status}`,
-        rpcStatus
+        errMsg || `Google Maps upstream HTTP ${res.status}`,
+        rpcStatus,
+        errCode
       );
     }
     return data ?? {};
   } catch (err) {
     if (err instanceof MapsUpstreamError) throw err;
     if (err?.name === 'AbortError') {
-      throw new MapsUpstreamError(504, 'Google Maps API request timed out.');
+      throw new MapsUpstreamError(504, 'Google Maps API request timed out.', 'DEADLINE_EXCEEDED', 'TIMEOUT');
     }
-    throw new MapsUpstreamError(502, 'Google Maps API request failed.');
+    throw new MapsUpstreamError(502, 'Google Maps API request failed.', 'UNAVAILABLE', 'NETWORK_ERROR');
   } finally {
     clearTimeout(timer);
   }
@@ -143,10 +185,11 @@ function sendMapsError(res, err, fallbackMsg) {
   if (err instanceof MapsUpstreamError) {
     return res.status(err.httpStatus).json({
       error: err.message || fallbackMsg,
-      status: err.rpcStatus || undefined
+      status: err.rpcStatus || undefined,
+      code: err.code || undefined
     });
   }
-  return res.status(502).json({ error: fallbackMsg });
+  return res.status(502).json({ error: fallbackMsg, code: 'UPSTREAM_ERROR' });
 }
 
 app.get('/api/health', (_req, res) => {
@@ -162,12 +205,14 @@ app.get('/api/firebase-config', (_req, res) => {
 app.get('/api/config', (_req, res) => {
   const fb = loadFirebaseConfig();
   const mapsKey = getMapsApiKey();
+  const serverMapsKey = getServerMapsApiKey();
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     firebase: fb,
     maps: {
       configured: Boolean(mapsKey),
-      apiKey: mapsKey
+      apiKey: mapsKey,
+      serverConfigured: Boolean(serverMapsKey)
     },
     apis: {
       whatsappBaseUrl: stripTrailingSlash(process.env.WHATSAPP_BASE_URL || 'https://wa.me')
@@ -180,9 +225,9 @@ app.get('/api/geocode', async (req, res) => {
   if (!q) {
     return res.status(400).json({ error: 'Missing query parameter q' });
   }
-  const apiKey = getMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
-    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server', code: 'NO_KEY' });
   }
   const params = new URLSearchParams({
     regionCode: 'bd',
@@ -213,9 +258,9 @@ app.get('/api/reverse-geocode', async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
     return res.status(400).json({ error: 'Invalid lat or lon parameter' });
   }
-  const apiKey = getMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
-    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server', code: 'NO_KEY' });
   }
   const params = new URLSearchParams({
     'location.latitude': String(lat),
@@ -251,9 +296,9 @@ app.get('/api/route', async (req, res) => {
   ) {
     return res.status(400).json({ error: 'Invalid route coordinates' });
   }
-  const apiKey = getMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
-    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server', code: 'NO_KEY' });
   }
   const url = 'https://routes.googleapis.com/directions/v2:computeRoutes';
   const payload = {
@@ -297,9 +342,9 @@ app.get('/api/weather', async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return res.status(400).json({ error: 'Invalid weather coordinates' });
   }
-  const apiKey = getMapsApiKey();
+  const apiKey = getServerMapsApiKey();
   if (!apiKey) {
-    return res.status(503).json({ error: 'Google Maps API key is not configured on the server' });
+    return res.status(503).json({ error: 'Google Maps API key is not configured on the server', code: 'NO_KEY' });
   }
   const params = new URLSearchParams({
     key: apiKey,
